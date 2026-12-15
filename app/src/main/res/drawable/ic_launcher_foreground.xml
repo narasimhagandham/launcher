@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Subtle inner Material 3 pill aura -->
+    <path
+        android:fillColor="#26FFFFFF"
+        android:pathData="M54,22a32,32 0 1,1 0,64a32,32 0 1,1 0,-64z" />
+    <!-- Geometric N monogram -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M34,74V34h9.5l21,27.5V34H74v40h-9.2L43.5,46.2V74H34z" />
+    <!-- Pixel accent dot -->
+    <path
+        android:fillColor="#A8DAB5"
+        android:pathData="M71,29a4.5,4.5 0 1,1 0,9a4.5,4.5 0 1,1 0,-9z" />
+</vector>

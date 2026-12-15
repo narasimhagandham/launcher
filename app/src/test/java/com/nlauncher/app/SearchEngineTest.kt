@@ -1,0 +1,45 @@
+package com.nlauncher.app
+
+import com.nlauncher.app.data.AppCategory
+import com.nlauncher.app.data.AppEntry
+import com.nlauncher.app.data.SearchEngine
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class SearchEngineTest {
+    @Test
+    fun evaluateMath_computesArithmeticAndPercentages() {
+        assertEquals("110", SearchEngine.evaluateMath("25 * 4 + 10"))
+        assertEquals("4", SearchEngine.evaluateMath("(12 + 8) / 5"))
+        assertEquals("30", SearchEngine.evaluateMath("15% of 200"))
+        assertNull(SearchEngine.evaluateMath("youtube"))
+    }
+
+    @Test
+    fun evaluateUnitConversion_convertsCommonUnits() {
+        assertEquals("86 f", SearchEngine.evaluateUnitConversion("30 c to f"))
+        assertEquals("6.21371 mi", SearchEngine.evaluateUnitConversion("10 km to mi"))
+        assertEquals("2,048 mb", SearchEngine.evaluateUnitConversion("2 gb in mb"))
+        assertNull(SearchEngine.evaluateUnitConversion("hello world"))
+    }
+
+    @Test
+    fun filterAndRankApps_prioritizesExactAndPrefixMatches() {
+        val apps = listOf(
+            AppEntry("com.example.cam", "A", "My Camera Pro", AppCategory.MEDIA),
+            AppEntry("com.google.cam", "B", "Camera", AppCategory.MEDIA),
+            AppEntry("com.google.chrome", "C", "Chrome", AppCategory.UTILITIES),
+        )
+        val ranked = SearchEngine.filterAndRankApps(apps, "cam")
+        assertEquals(2, ranked.size)
+        assertEquals("Camera", ranked.first().label)
+    }
+
+    @Test
+    fun matchSettingsJumps_findsRelevantSettings() {
+        val jumps = SearchEngine.matchSettingsJumps("wifi")
+        assertTrue(jumps.any { it.id == "wifi" })
+    }
+}

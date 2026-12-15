@@ -1,0 +1,79 @@
+package com.nlauncher.app.data
+
+import android.appwidget.AppWidgetHost
+import android.appwidget.AppWidgetHostView
+import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProviderInfo
+import android.content.Context
+import android.content.Intent
+
+class WidgetHostController(private val context: Context) {
+    val appWidgetManager: AppWidgetManager = AppWidgetManager.getInstance(context)
+    val appWidgetHost: AppWidgetHost = AppWidgetHost(context, HOST_ID)
+
+    fun startListening() {
+        runCatching { appWidgetHost.startListening() }
+    }
+
+    fun stopListening() {
+        runCatching { appWidgetHost.stopListening() }
+    }
+
+    fun allocateWidgetId(): Int = appWidgetHost.allocateAppWidgetId()
+
+    fun deleteWidgetId(appWidgetId: Int) {
+        runCatching { appWidgetHost.deleteAppWidgetId(appWidgetId) }
+    }
+
+    fun getInstalledWidgetProviders(): List<WidgetProviderItem> {
+        val pm = context.packageManager
+        return runCatching {
+            appWidgetManager.installedProviders.mapNotNull { info ->
+                val pkg = info.provider.packageName
+                val appLabel = runCatching {
+                    pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
+                }.getOrDefault(pkg)
+                val widgetLabel = info.loadLabel(pm).orEmpty().ifBlank { appLabel }
+                val cellsX = ((info.minWidth + 30) / 70).coerceIn(1, 5)
+                val cellsY = ((info.minHeight + 30) / 70).coerceIn(1, 4)
+                WidgetProviderItem(
+                    packageName = pkg,
+                    className = info.provider.className,
+                    appName = appLabel,
+                    widgetLabel = widgetLabel,
+                    minCellsX = cellsX,
+                    minCellsY = cellsY,
+                    providerComponent = info.provider,
+                )
+            }.sortedWith(compareBy<WidgetProviderItem> { it.appName.lowercase() }.thenBy { it.widgetLabel.lowercase() })
+        }.getOrDefault(emptyList())
+    }
+
+    fun tryBindWidget(appWidgetId: Int, provider: WidgetProviderItem): Boolean {
+        return runCatching {
+            appWidgetManager.bindAppWidgetIdIfAllowed(appWidgetId, provider.providerComponent)
+        }.getOrDefault(false)
+    }
+
+    fun buildBindIntent(appWidgetId: Int, provider: WidgetProviderItem): Intent =
+        Intent(AppWidgetManager.ACTION_APPWIDGET_BIND).apply {
+            putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
+            putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, provider.providerComponent)
+        }
+
+    fun getProviderInfo(appWidgetId: Int): AppWidgetProviderInfo? =
+        runCatching { appWidgetManager.getAppWidgetInfo(appWidgetId) }.getOrNull()
+
+    fun createHostView(hostContext: Context, appWidgetId: Int): AppWidgetHostView? {
+        val info = getProviderInfo(appWidgetId) ?: return null
+        return runCatching {
+            appWidgetHost.createView(hostContext, appWidgetId, info).apply {
+                setAppWidget(appWidgetId, info)
+            }
+        }.getOrNull()
+    }
+
+    companion object {
+        const val HOST_ID = 1024
+    }
+}

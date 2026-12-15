@@ -1,0 +1,364 @@
+package com.nlauncher.app.data
+
+import android.app.usage.UsageStatsManager
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.content.pm.LauncherActivityInfo
+import android.content.pm.LauncherApps
+import android.content.pm.PackageManager
+import android.content.pm.ShortcutInfo
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.drawable.AdaptiveIconDrawable
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.Drawable
+import android.net.Uri
+import android.os.Build
+import android.os.Process
+import android.os.UserHandle
+import android.os.UserManager
+import android.provider.Settings
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.core.graphics.drawable.toBitmap
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentHashMap
+
+data class AppIconAssets(
+    val fullIcon: ImageBitmap,
+    val monochromeIcon: ImageBitmap?,
+)
+
+class AppRepository(private val context: Context) {
+    private val launcherApps = context.getSystemService(Context.LAUNCHER_APPS_SERVICE) as LauncherApps
+    private val userManager = context.getSystemService(Context.USER_SERVICE) as UserManager
+    private val packageManager = context.packageManager
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    private val _apps = MutableStateFlow<List<AppEntry>>(emptyList())
+    val apps: StateFlow<List<AppEntry>> = _apps.asStateFlow()
+
+    private val iconCache = ConcurrentHashMap<String, AppIconAssets>()
+
+    private val callback = object : LauncherApps.Callback() {
+        override fun onPackageRemoved(packageName: String, user: UserHandle) {
+            clearCacheForPackage(packageName)
+            refreshApps()
+        }
+
+        override fun onPackageAdded(packageName: String, user: UserHandle) {
+            clearCacheForPackage(packageName)
+            refreshApps()
+        }
+
+        override fun onPackageChanged(packageName: String, user: UserHandle) {
+            clearCacheForPackage(packageName)
+            refreshApps()
+        }
+
+        override fun onPackagesAvailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) {
+            packageNames.forEach(::clearCacheForPackage)
+            refreshApps()
+        }
+
+        override fun onPackagesUnavailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) {
+            packageNames.forEach(::clearCacheForPackage)
+            refreshApps()
+        }
+    }
+
+    init {
+        runCatching { launcherApps.registerCallback(callback) }
+        refreshApps()
+    }
+
+    fun refreshApps() {
+        scope.launch {
+            val loaded = queryAllLaunchableApps()
+            _apps.value = loaded
+        }
+    }
+
+    private fun queryAllLaunchableApps(): List<AppEntry> {
+        val myPackage = context.packageName
+        val myHandle = Process.myUserHandle()
+        val profiles = runCatching { userManager.userProfiles }.getOrDefault(listOf(myHandle))
+        val list = mutableListOf<AppEntry>()
+
+        for (profile in profiles) {
+            val serial = userManager.getSerialNumberForUser(profile)
+            val isWork = profile != myHandle
+            val activities: List<LauncherActivityInfo> = runCatching {
+                launcherApps.getActivityList(null, profile)
+            }.getOrDefault(emptyList())
+
+            for (info in activities) {
+                val pkg = info.applicationInfo.packageName
+                if (pkg == myPackage) continue
+                val cls = info.componentName.className
+                val label = info.label?.toString()?.trim().takeUnless { it.isNullOrBlank() } ?: pkg
+                val category = mapCategory(info.applicationInfo, pkg)
+                val installTime = runCatching {
+                    packageManager.getPackageInfo(pkg, 0).firstInstallTime
+                }.getOrDefault(0L)
+
+                val entry = AppEntry(
+                    packageName = pkg,
+                    activityName = cls,
+                    label = label,
+                    category = category,
+                    profileSerial = serial,
+                    isWorkProfile = isWork,
+                    userHandle = profile,
+                    installTime = installTime,
+                )
+                list.add(entry)
+                if (!iconCache.containsKey(entry.key)) {
+                    runCatching {
+                        val drawable = info.getBadgedIcon(0)
+                        iconCache[entry.key] = extractIconAssets(drawable)
+                    }
+                }
+            }
+        }
+        return list.sortedWith(compareBy<AppEntry> { it.isWorkProfile }.thenBy { it.label.lowercase() })
+    }
+
+    fun getIconAssets(entry: AppEntry): AppIconAssets? {
+        iconCache[entry.key]?.let { return it }
+        val handle = entry.userHandle ?: Process.myUserHandle()
+        val loaded = runCatching {
+            val activities = launcherApps.getActivityList(entry.packageName, handle)
+            val match = activities.firstOrNull { it.componentName.className == entry.activityName }
+                ?: activities.firstOrNull()
+            val drawable = match?.getBadgedIcon(0) ?: packageManager.getApplicationIcon(entry.packageName)
+            extractIconAssets(drawable)
+        }.getOrNull()
+        if (loaded != null) {
+            iconCache[entry.key] = loaded
+        }
+        return loaded
+    }
+
+    suspend fun getShortcuts(entry: AppEntry): List<ShortcutInfo> = withContext(Dispatchers.IO) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N_MR1) return@withContext emptyList()
+        if (!launcherApps.hasShortcutHostPermission()) return@withContext emptyList()
+        val handle = entry.userHandle ?: Process.myUserHandle()
+        val query = LauncherApps.ShortcutQuery().apply {
+            setPackage(entry.packageName)
+            setQueryFlags(
+                LauncherApps.ShortcutQuery.FLAG_MATCH_DYNAMIC or
+                    LauncherApps.ShortcutQuery.FLAG_MATCH_MANIFEST or
+                    LauncherApps.ShortcutQuery.FLAG_MATCH_PINNED,
+            )
+        }
+        runCatching { launcherApps.getShortcuts(query, handle).orEmpty().take(5) }.getOrDefault(emptyList())
+    }
+
+    fun launchApp(entry: AppEntry): Boolean {
+        val handle = entry.userHandle ?: Process.myUserHandle()
+        val launched = runCatching {
+            launcherApps.startMainActivity(entry.componentName, handle, null, null)
+            true
+        }.getOrDefault(false)
+        if (launched) return true
+
+        return runCatching {
+            val intent = packageManager.getLaunchIntentForPackage(entry.packageName)
+                ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (intent != null) {
+                context.startActivity(intent)
+                true
+            } else {
+                false
+            }
+        }.getOrDefault(false)
+    }
+
+    fun launchShortcut(shortcut: ShortcutInfo): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N_MR1) return false
+        return runCatching {
+            launcherApps.startShortcut(shortcut, null, null)
+            true
+        }.getOrDefault(false)
+    }
+
+    fun openAppInfo(entry: AppEntry) {
+        val handle = entry.userHandle ?: Process.myUserHandle()
+        val started = runCatching {
+            launcherApps.startAppDetailsActivity(entry.componentName, handle, null, null)
+            true
+        }.getOrDefault(false)
+        if (!started) {
+            runCatching {
+                val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                    data = Uri.fromParts("package", entry.packageName, null)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(intent)
+            }
+        }
+    }
+
+    fun uninstallApp(packageName: String) {
+        runCatching {
+            val intent = Intent(Intent.ACTION_DELETE).apply {
+                data = Uri.fromParts("package", packageName, null)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+        }
+    }
+
+    fun getSuggestedApps(
+        allApps: List<AppEntry>,
+        launchCounts: Map<String, Int>,
+        hiddenPackages: Set<String>,
+        limit: Int = 5,
+    ): List<AppEntry> {
+        val visible = allApps.filter { !it.isWorkProfile && it.packageName !in hiddenPackages }
+        val usageMap = queryRecentUsageScores()
+        return visible
+            .sortedByDescending { entry ->
+                val localScore = (launchCounts[entry.key] ?: 0) * 10L
+                val sysScore = usageMap[entry.packageName] ?: 0L
+                localScore + sysScore
+            }
+            .take(limit)
+    }
+
+    fun suggestDefaultDock(allApps: List<AppEntry>, count: Int): List<AppRef> {
+        val personal = allApps.filter { !it.isWorkProfile }
+        val preferredPackages = listOf(
+            listOf("com.google.android.dialer", "com.android.dialer", "com.motorola.dialer"),
+            listOf("com.google.android.apps.messaging", "com.android.messaging", "com.android.mms"),
+            listOf("com.android.chrome", "org.mozilla.firefox", "com.brave.browser"),
+            listOf("com.motorola.camera3", "com.motorola.camera2", "com.google.android.GoogleCamera", "com.android.camera2"),
+            listOf("com.android.vending", "com.google.android.gm", "com.google.android.apps.photos"),
+        )
+        val picks = mutableListOf<AppRef>()
+        for (candidates in preferredPackages) {
+            val found = personal.firstOrNull { app -> candidates.any { it == app.packageName } }
+            if (found != null && picks.none { it.packageName == found.packageName }) {
+                picks.add(found.ref)
+            }
+        }
+        for (app in personal) {
+            if (picks.size >= count) break
+            if (picks.none { it.packageName == app.packageName }) {
+                picks.add(app.ref)
+            }
+        }
+        return picks.take(count)
+    }
+
+    fun suggestDefaultHomeApps(allApps: List<AppEntry>, dockApps: List<AppRef>): List<HomeItem> {
+        val dockPkgs = dockApps.map { it.packageName }.toSet()
+        val personal = allApps.filter { !it.isWorkProfile && it.packageName !in dockPkgs }
+        val preferred = listOf(
+            "com.google.android.gm",
+            "com.google.android.apps.maps",
+            "com.google.android.youtube",
+            "com.google.android.apps.photos",
+            "com.google.android.calendar",
+            "com.google.android.deskclock",
+            "com.android.settings",
+            "com.whatsapp",
+        )
+        val selected = mutableListOf<AppEntry>()
+        for (pkg in preferred) {
+            personal.firstOrNull { it.packageName == pkg }?.let { selected.add(it) }
+        }
+        for (app in personal) {
+            if (selected.size >= 8) break
+            if (selected.none { it.packageName == app.packageName }) selected.add(app)
+        }
+        // Place neatly at bottom rows of page 0 leaving top space for At a Glance & clean Pixel wallpaper view
+        return selected.take(8).mapIndexed { index, entry ->
+            val row = 2 + (index / 4)
+            val col = index % 4
+            HomeItem.App(
+                id = "home_${entry.packageName}_$index",
+                page = 0,
+                row = row,
+                col = col,
+                appRef = entry.ref,
+            )
+        }
+    }
+
+    private fun queryRecentUsageScores(): Map<String, Long> {
+        val usm = context.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager ?: return emptyMap()
+        val end = System.currentTimeMillis()
+        val start = end - 7L * 24L * 60L * 60L * 1000L
+        return runCatching {
+            val stats = usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, start, end).orEmpty()
+            stats.groupBy { it.packageName }.mapValues { (_, list) ->
+                list.sumOf { it.totalTimeInForeground / 60_000L }.coerceAtMost(500L)
+            }
+        }.getOrDefault(emptyMap())
+    }
+
+    private fun clearCacheForPackage(packageName: String) {
+        iconCache.keys.filter { it.startsWith("$packageName/") }.forEach(iconCache::remove)
+    }
+
+    private fun extractIconAssets(drawable: Drawable): AppIconAssets {
+        val sizePx = 144
+        val fullBitmap = drawable.toBitmap(width = sizePx, height = sizePx, config = Bitmap.Config.ARGB_8888)
+        val monoBitmap: Bitmap? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && drawable is AdaptiveIconDrawable) {
+            drawable.monochrome?.let { mono ->
+                val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+                val canvas = Canvas(bmp)
+                val inset = (sizePx * 0.14f).toInt()
+                mono.setBounds(inset, inset, sizePx - inset, sizePx - inset)
+                mono.draw(canvas)
+                bmp
+            }
+        } else {
+            null
+        }
+        return AppIconAssets(
+            fullIcon = fullBitmap.asImageBitmap(),
+            monochromeIcon = monoBitmap?.asImageBitmap(),
+        )
+    }
+
+    private fun mapCategory(info: ApplicationInfo, pkg: String): AppCategory {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            return when (info.category) {
+                ApplicationInfo.CATEGORY_GAME -> AppCategory.GAMES
+                ApplicationInfo.CATEGORY_AUDIO, ApplicationInfo.CATEGORY_VIDEO, ApplicationInfo.CATEGORY_IMAGE -> AppCategory.MEDIA
+                ApplicationInfo.CATEGORY_SOCIAL, ApplicationInfo.CATEGORY_NEWS -> AppCategory.COMMUNICATION
+                ApplicationInfo.CATEGORY_PRODUCTIVITY -> AppCategory.PRODUCTIVITY
+                ApplicationInfo.CATEGORY_MAPS, ApplicationInfo.CATEGORY_ACCESSIBILITY -> AppCategory.UTILITIES
+                else -> inferCategoryFromPackage(pkg)
+            }
+        }
+        return inferCategoryFromPackage(pkg)
+    }
+
+    private fun inferCategoryFromPackage(pkg: String): AppCategory {
+        val lower = pkg.lowercase()
+        return when {
+            lower.contains("whatsapp") || lower.contains("messaging") || lower.contains("dialer") ||
+                lower.contains("telegram") || lower.contains("gm") || lower.contains("mail") -> AppCategory.COMMUNICATION
+            lower.contains("music") || lower.contains("youtube") || lower.contains("spotify") ||
+                lower.contains("camera") || lower.contains("photos") || lower.contains("gallery") -> AppCategory.MEDIA
+            lower.contains("docs") || lower.contains("drive") || lower.contains("calendar") ||
+                lower.contains("notes") || lower.contains("keep") || lower.contains("office") -> AppCategory.PRODUCTIVITY
+            lower.contains("game") -> AppCategory.GAMES
+            lower.contains("settings") || lower.contains("clock") || lower.contains("calculator") ||
+                lower.contains("files") || lower.contains("maps") -> AppCategory.UTILITIES
+            else -> AppCategory.OTHER
+        }
+    }
+}

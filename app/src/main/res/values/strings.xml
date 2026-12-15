@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">N Launcher</string>
+    <string name="settings_title">N Launcher Settings</string>
+    <string name="notification_listener_label">N Launcher Notification Badges</string>
+    <string name="accessibility_service_label">N Launcher Double-Tap Lock</string>
+    <string name="accessibility_service_description">Allows N Launcher to lock the screen when you double-tap empty home screen space while keeping fingerprint unlock active.</string>
+</resources>

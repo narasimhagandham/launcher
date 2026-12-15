@@ -1,0 +1,446 @@
+package com.nlauncher.app.ui
+
+import android.annotation.SuppressLint
+import android.appwidget.AppWidgetManager
+import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.content.pm.ShortcutInfo
+import android.os.Bundle
+import android.provider.Settings
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
+import androidx.fragment.app.FragmentActivity
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.core.content.ContextCompat
+import com.nlauncher.app.data.AppEntry
+import com.nlauncher.app.data.HomeItem
+import com.nlauncher.app.data.WidgetProviderItem
+import com.nlauncher.app.service.NLockAccessibilityService
+import com.nlauncher.app.ui.components.AppPopupSheet
+import com.nlauncher.app.ui.components.FolderExpandedDialog
+import com.nlauncher.app.ui.components.PixelSearchIntents
+import com.nlauncher.app.ui.screens.AppDrawerSheet
+import com.nlauncher.app.ui.screens.HomeScreen
+import com.nlauncher.app.ui.screens.UniversalSearchOverlay
+import com.nlauncher.app.ui.screens.WidgetPickerSheet
+import com.nlauncher.app.ui.theme.NLauncherTheme
+
+class MainActivity : FragmentActivity() {
+    private val vm: LauncherViewModel by viewModels()
+    private var homePressSignal by mutableIntStateOf(0)
+    private var closeOverlaysSignal by mutableIntStateOf(0)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+
+        setContent {
+            val apps by vm.apps.collectAsState()
+            val settings by vm.settings.collectAsState()
+            val homeItems by vm.homeItems.collectAsState()
+            val dockItems by vm.dockItems.collectAsState()
+            val dockSlots by vm.resolvedDockSlots.collectAsState()
+            val suggestedApps by vm.suggestedApps.collectAsState()
+            val launchCounts by vm.launchCounts.collectAsState()
+            val badges by vm.badges.collectAsState()
+            val listenerConnected by vm.listenerConnected.collectAsState()
+            val atAGlance by vm.atAGlance.collectAsState()
+            val quickNote by vm.quickNote.collectAsState()
+
+            val haptics = LocalHapticFeedback.current
+
+            var showAppDrawer by remember { mutableStateOf(false) }
+            var showUniversalSearch by remember { mutableStateOf(false) }
+            var showWidgetPickerForPage by remember { mutableStateOf<Int?>(null) }
+            var activeFolderId by remember { mutableStateOf<String?>(null) }
+            var popupTarget by remember { mutableStateOf<Pair<AppEntry, String?>?>(null) }
+            var popupShortcuts by remember { mutableStateOf<List<ShortcutInfo>>(emptyList()) }
+            var movingItemId by remember { mutableStateOf<String?>(null) }
+            var hiddenUnlocked by remember { mutableStateOf(false) }
+
+            var pendingWidgetBind by remember { mutableStateOf<Pair<Int, WidgetProviderItem>?>(null) }
+            var pendingWidgetTargetPage by remember { mutableIntStateOf(0) }
+
+            val widgetBindLauncher = rememberLauncherForActivityResult(
+                ActivityResultContracts.StartActivityForResult(),
+            ) { result ->
+                val pending = pendingWidgetBind
+                pendingWidgetBind = null
+                if (pending != null) {
+                    if (result.resultCode == RESULT_OK) {
+                        vm.addWidgetToHome(pending.first, pending.second, pendingWidgetTargetPage)
+                    } else {
+                        vm.widgetHost.deleteWidgetId(pending.first)
+                    }
+                }
+            }
+
+            LaunchedEffect(settings.allowHomeRotation) {
+                requestedOrientation = if (settings.allowHomeRotation) {
+                    ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                } else {
+                    ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                }
+            }
+
+            LaunchedEffect(closeOverlaysSignal) {
+                if (closeOverlaysSignal > 0) {
+                    showAppDrawer = false
+                    showUniversalSearch = false
+                    showWidgetPickerForPage = null
+                    activeFolderId = null
+                    popupTarget = null
+                    movingItemId = null
+                    hiddenUnlocked = false
+                }
+            }
+
+            LaunchedEffect(popupTarget) {
+                val target = popupTarget?.first
+                popupShortcuts = if (target != null) vm.getShortcuts(target) else emptyList()
+            }
+
+            BackHandler(enabled = showAppDrawer || showUniversalSearch || activeFolderId != null || movingItemId != null) {
+                when {
+                    showUniversalSearch -> showUniversalSearch = false
+                    showAppDrawer -> {
+                        showAppDrawer = false
+                        hiddenUnlocked = false
+                    }
+                    activeFolderId != null -> activeFolderId = null
+                    movingItemId != null -> movingItemId = null
+                }
+            }
+
+            fun performHaptic() {
+                if (settings.hapticFeedback) {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                }
+            }
+
+            NLauncherTheme(
+                themeMode = settings.themeMode,
+                dynamicColor = settings.dynamicColor,
+            ) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    HomeScreen(
+                        apps = apps,
+                        suggestedApps = suggestedApps,
+                        homeItems = homeItems,
+                        dockSlots = dockSlots,
+                        pinnedDockKeys = dockItems.map { it.key }.toSet(),
+                        badges = badges,
+                        atAGlance = atAGlance,
+                        settings = settings,
+                        quickNote = quickNote,
+                        listenerConnected = listenerConnected,
+                        widgetHost = vm.widgetHost,
+                        getAssets = vm::getIconAssets,
+                        onLaunchApp = vm::launchApp,
+                        onLongPressApp = { entry, homeId ->
+                            performHaptic()
+                            popupTarget = entry to homeId
+                        },
+                        onOpenFolder = { folder -> activeFolderId = folder.id },
+                        movingItemId = movingItemId,
+                        onMovingItemChange = { movingItemId = it },
+                        onMoveHomeItem = vm::moveHomeItem,
+                        onRemoveHomeItem = vm::removeHomeItem,
+                        onOpenAppDrawer = {
+                            performHaptic()
+                            showAppDrawer = true
+                        },
+                        onOpenUniversalSearch = { showUniversalSearch = true },
+                        onExpandNotifications = { expandStatusBarShade() },
+                        onDoubleTapLock = {
+                            val svc = NLockAccessibilityService.getInstance()
+                            if (svc != null && svc.lockScreenNow()) {
+                                performHaptic()
+                            } else {
+                                Toast.makeText(
+                                    this@MainActivity,
+                                    "Enable N Launcher Double-Tap Lock in Accessibility Settings",
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                            }
+                        },
+                        onOpenWidgetsPicker = { page -> showWidgetPickerForPage = page },
+                        onOpenSettings = {
+                            startActivity(Intent(this@MainActivity, SettingsActivity::class.java))
+                        },
+                        onOpenWallpaperPicker = { openWallpaperPicker() },
+                        onOpenNotificationAccessSettings = {
+                            runCatching {
+                                startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                            }
+                        },
+                        onRefreshWeather = { vm.refreshAtAGlance(forceWeather = true) },
+                        onQuickNoteChange = vm::setQuickNote,
+                        goToHomeSignal = homePressSignal,
+                    )
+
+                    // App Drawer Overlay
+                    AnimatedVisibility(
+                        visible = showAppDrawer,
+                        enter = slideInVertically(initialOffsetY = { it / 2 }) + fadeIn(),
+                        exit = slideOutVertically(targetOffsetY = { it / 2 }) + fadeOut(),
+                    ) {
+                        AppDrawerSheet(
+                            apps = apps,
+                            suggestedApps = suggestedApps,
+                            badges = badges,
+                            settings = settings,
+                            launchCounts = launchCounts,
+                            getAssets = vm::getIconAssets,
+                            openKeyboardImmediately = settings.drawerOpenKeyboardOnSwipeUp,
+                            hiddenUnlocked = hiddenUnlocked,
+                            onRequestUnlockHidden = {
+                                authenticateHiddenApps { hiddenUnlocked = true }
+                            },
+                            onClose = {
+                                showAppDrawer = false
+                                hiddenUnlocked = false
+                            },
+                            onLaunchApp = { entry ->
+                                vm.launchApp(entry)
+                                showAppDrawer = false
+                            },
+                            onLongPressApp = { entry ->
+                                performHaptic()
+                                popupTarget = entry to null
+                            },
+                            onOpenSettings = {
+                                startActivity(Intent(this@MainActivity, SettingsActivity::class.java))
+                            },
+                            onWebSearch = { q ->
+                                PixelSearchIntents.launchGoogleSearchApp(this@MainActivity, q)
+                                showAppDrawer = false
+                            },
+                        )
+                    }
+
+                    // Universal Pixel Search Overlay
+                    AnimatedVisibility(
+                        visible = showUniversalSearch,
+                        enter = fadeIn(),
+                        exit = fadeOut(),
+                    ) {
+                        UniversalSearchOverlay(
+                            apps = apps,
+                            suggestedApps = suggestedApps,
+                            badges = badges,
+                            settings = settings,
+                            launchCounts = launchCounts,
+                            getAssets = vm::getIconAssets,
+                            onClose = { showUniversalSearch = false },
+                            onLaunchApp = vm::launchApp,
+                            onLongPressApp = { entry ->
+                                performHaptic()
+                                popupTarget = entry to null
+                            },
+                        )
+                    }
+
+                    // Expanded Folder Dialog
+                    val openFolder = homeItems.filterIsInstance<HomeItem.Folder>()
+                        .firstOrNull { it.id == activeFolderId }
+                    if (openFolder != null) {
+                        val appMap = apps.associateBy { it.key }
+                        val appByPkg = apps.groupBy { it.packageName }.mapValues { it.value.first() }
+                        val resolved = openFolder.items.mapNotNull { ref ->
+                            appMap[ref.key] ?: appByPkg[ref.packageName]
+                        }.filter { it.packageName !in settings.hiddenPackages }
+
+                        FolderExpandedDialog(
+                            folder = openFolder,
+                            resolvedApps = resolved,
+                            getAssets = vm::getIconAssets,
+                            badges = badges,
+                            badgeStyle = settings.notificationBadgeStyle,
+                            iconShape = settings.iconShape,
+                            themedIcons = settings.themedIcons,
+                            onDismiss = { activeFolderId = null },
+                            onRenameFolder = { newTitle -> vm.renameFolder(openFolder.id, newTitle) },
+                            onLaunchApp = vm::launchApp,
+                            onLongPressApp = { entry ->
+                                performHaptic()
+                                popupTarget = entry to null
+                            },
+                            onRemoveApp = { ref -> vm.removeAppFromFolder(openFolder.id, ref) },
+                        )
+                    }
+
+                    // Long-Press App Popup Sheet (Notifications + Shortcuts + Pin/Hide/Uninstall)
+                    popupTarget?.let { (entry, homeItemId) ->
+                        val isOnHome = homeItemId != null || homeItems.any {
+                            it is HomeItem.App && it.appRef.packageName == entry.packageName
+                        }
+                        AppPopupSheet(
+                            app = entry,
+                            assets = vm.getIconAssets(entry),
+                            iconShape = settings.iconShape,
+                            themedIcons = settings.themedIcons,
+                            notificationInfo = badges[entry.packageName],
+                            showNotificationPreviews = settings.showNotificationPreviewsInPopup,
+                            shortcuts = popupShortcuts,
+                            isOnHome = isOnHome,
+                            isPinnedToDock = vm.isPinnedToDock(entry),
+                            onDismiss = { popupTarget = null },
+                            onOpenNotification = { pi -> runCatching { pi.send() } },
+                            onClearNotifications = { vm.clearPackageNotifications(entry.packageName) },
+                            onShortcutClick = { shortcut -> vm.launchShortcut(shortcut, entry) },
+                            onMoveOnHome = if (homeItemId != null) {
+                                {
+                                    movingItemId = homeItemId
+                                    showAppDrawer = false
+                                }
+                            } else {
+                                null
+                            },
+                            onPinOrRemoveHome = {
+                                if (homeItemId != null) {
+                                    vm.removeHomeItem(homeItemId)
+                                } else {
+                                    val existing = homeItems.firstOrNull {
+                                        it is HomeItem.App && it.appRef.packageName == entry.packageName
+                                    }
+                                    if (existing != null) {
+                                        vm.removeHomeItem(existing.id)
+                                    } else {
+                                        vm.pinToHome(entry)
+                                    }
+                                }
+                            },
+                            onPinOrRemoveDock = {
+                                if (vm.isPinnedToDock(entry)) {
+                                    vm.removeFromDock(entry)
+                                } else {
+                                    vm.pinToDock(entry)
+                                }
+                            },
+                            onAppInfo = { vm.openAppInfo(entry) },
+                            onHideApp = { vm.hidePackage(entry.packageName) },
+                            onUninstall = { vm.uninstallApp(entry.packageName) },
+                        )
+                    }
+
+                    // Widget Picker Sheet
+                    showWidgetPickerForPage?.let { targetPage ->
+                        val providers = remember { vm.widgetHost.getInstalledWidgetProviders() }
+                        WidgetPickerSheet(
+                            providers = providers,
+                            onDismiss = { showWidgetPickerForPage = null },
+                            onSelectWidget = { provider ->
+                                val id = vm.widgetHost.allocateWidgetId()
+                                if (vm.widgetHost.tryBindWidget(id, provider)) {
+                                    vm.addWidgetToHome(id, provider, targetPage)
+                                } else {
+                                    pendingWidgetBind = id to provider
+                                    pendingWidgetTargetPage = targetPage
+                                    widgetBindLauncher.launch(vm.widgetHost.buildBindIntent(id, provider))
+                                }
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        vm.widgetHost.startListening()
+        vm.refreshAtAGlance()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        vm.widgetHost.stopListening()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        vm.refreshAll()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_HOME)) {
+            closeOverlaysSignal++
+            homePressSignal++
+        }
+    }
+
+    private fun authenticateHiddenApps(onSuccess: () -> Unit) {
+        val manager = BiometricManager.from(this)
+        val authenticators = BiometricManager.Authenticators.BIOMETRIC_WEAK or
+            BiometricManager.Authenticators.DEVICE_CREDENTIAL
+        if (manager.canAuthenticate(authenticators) != BiometricManager.BIOMETRIC_SUCCESS) {
+            onSuccess()
+            return
+        }
+        val executor = ContextCompat.getMainExecutor(this)
+        val prompt = BiometricPrompt(
+            this,
+            executor,
+            object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                    onSuccess()
+                }
+            },
+        )
+        val info = BiometricPrompt.PromptInfo.Builder()
+            .setTitle("Unlock hidden apps")
+            .setSubtitle("Confirm your identity to view hidden apps")
+            .setAllowedAuthenticators(authenticators)
+            .build()
+        prompt.authenticate(info)
+    }
+
+    private fun openWallpaperPicker() {
+        val intents = listOf(
+            Intent("com.motorola.personalize.ACTION_WALLPAPER").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            Intent(Intent.ACTION_SET_WALLPAPER).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+        for (intent in intents) {
+            if (runCatching { startActivity(intent); true }.getOrDefault(false)) return
+        }
+    }
+
+    @SuppressLint("WrongConstant", "PrivateApi")
+    private fun expandStatusBarShade() {
+        val expandedByReflection = runCatching {
+            val sbService = getSystemService("statusbar") ?: return@runCatching false
+            val sbClass = Class.forName("android.app.StatusBarManager")
+            val method = sbClass.getMethod("expandNotificationsPanel")
+            method.invoke(sbService)
+            true
+        }.getOrDefault(false)
+        if (!expandedByReflection) {
+            NLockAccessibilityService.getInstance()?.expandNotifications()
+        }
+    }
+}
