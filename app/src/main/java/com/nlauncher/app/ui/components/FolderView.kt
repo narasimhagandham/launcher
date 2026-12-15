@@ -1,6 +1,5 @@
 package com.nlauncher.app.ui.components
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -129,7 +128,7 @@ fun FolderIconTile(
                     .align(Alignment.TopEnd)
                     .offset(x = 3.dp, y = (-3).dp),
             ) {
-                AnimatedVisibility(
+                androidx.compose.animation.AnimatedVisibility(
                     visible = totalNotificationCount > 0 && badgeStyle != BadgeStyle.NONE,
                     enter = scaleIn(),
                     exit = scaleOut(),

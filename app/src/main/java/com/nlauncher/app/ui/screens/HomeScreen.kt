@@ -5,7 +5,6 @@ import android.content.Intent
 import android.provider.AlarmClock
 import android.provider.CalendarContract
 import android.provider.Settings
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -165,7 +164,7 @@ fun HomeScreen(
                 .navigationBarsPadding(),
         ) {
             // Optional gentle Notification Access tip pill on Moto G05
-            AnimatedVisibility(
+            androidx.compose.animation.AnimatedVisibility(
                 visible = !listenerConnected && !bannerDismissed && !onFeedPage && settings.notificationBadgeStyle.name != "NONE",
                 enter = fadeIn(),
                 exit = fadeOut(),
@@ -205,7 +204,7 @@ fun HomeScreen(
             }
 
             // Moving item mode bar
-            AnimatedVisibility(visible = movingItemId != null) {
+            androidx.compose.animation.AnimatedVisibility(visible = movingItemId != null) {
                 Surface(
                     shape = CircleShape,
                     color = MaterialTheme.colorScheme.tertiaryContainer,

@@ -17,7 +17,6 @@ import androidx.activity.viewModels
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.fragment.app.FragmentActivity
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -203,7 +202,7 @@ class MainActivity : FragmentActivity() {
                     )
 
                     // App Drawer Overlay
-                    AnimatedVisibility(
+                    androidx.compose.animation.AnimatedVisibility(
                         visible = showAppDrawer,
                         enter = slideInVertically(initialOffsetY = { it / 2 }) + fadeIn(),
                         exit = slideOutVertically(targetOffsetY = { it / 2 }) + fadeOut(),
@@ -243,7 +242,7 @@ class MainActivity : FragmentActivity() {
                     }
 
                     // Universal Pixel Search Overlay
-                    AnimatedVisibility(
+                    androidx.compose.animation.AnimatedVisibility(
                         visible = showUniversalSearch,
                         enter = fadeIn(),
                         exit = fadeOut(),
