@@ -2,6 +2,7 @@ package com.nlauncher.app.ui.screens
 
 import android.appwidget.AppWidgetHostView
 import android.content.Intent
+import android.os.Bundle
 import android.provider.AlarmClock
 import android.provider.CalendarContract
 import android.provider.Settings
@@ -70,6 +71,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.nlauncher.app.data.AppEntry
 import com.nlauncher.app.data.AppIconAssets
 import com.nlauncher.app.data.AtAGlanceState
+import com.nlauncher.app.data.BottomSearchBarMode
 import com.nlauncher.app.data.HomeItem
 import com.nlauncher.app.data.LauncherSettings
 import com.nlauncher.app.data.LeftFeedMode
@@ -79,6 +81,7 @@ import com.nlauncher.app.data.WidgetHostController
 import com.nlauncher.app.ui.components.AppIconTile
 import com.nlauncher.app.ui.components.AtAGlanceWidget
 import com.nlauncher.app.ui.components.FolderIconTile
+import com.nlauncher.app.ui.components.GoogleGLogo
 import com.nlauncher.app.ui.components.PixelGoogleSearchBar
 import com.nlauncher.app.ui.components.PixelSearchIntents
 import kotlinx.coroutines.launch
@@ -113,6 +116,8 @@ fun HomeScreen(
     onOpenSettings: () -> Unit,
     onOpenWallpaperPicker: () -> Unit,
     onOpenNotificationAccessSettings: () -> Unit,
+    onBindGoogleSearchWidget: () -> Unit,
+    onSwitchBottomSearchMode: (BottomSearchBarMode) -> Unit,
     onRefreshWeather: () -> Unit,
     onQuickNoteChange: (String) -> Unit,
     goToHomeSignal: Int,
@@ -141,6 +146,7 @@ fun HomeScreen(
     }
 
     var showHomeMenu by remember { mutableStateOf(false) }
+    var showSearchBarMenu by remember { mutableStateOf(false) }
     var bannerDismissed by remember { mutableStateOf(false) }
 
     val appMap = remember(apps) { apps.associateBy { it.key } }
@@ -489,13 +495,29 @@ fun HomeScreen(
                     }
                 }
 
-                // Pixel Dock
+                // Pixel Dock (with optional Material 3 frosted glass container)
+                val dockModifier = if (settings.frostedDockPill) {
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 4.dp)
+                        .clip(RoundedCornerShape(28.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.46f))
+                        .border(
+                            1.dp,
+                            Color.White.copy(alpha = 0.20f),
+                            RoundedCornerShape(28.dp),
+                        )
+                        .padding(horizontal = 8.dp, vertical = 8.dp)
+                } else {
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 4.dp)
+                }
+
                 Row(
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 4.dp),
+                    modifier = dockModifier,
                 ) {
                     dockSlots.forEach { slotApp ->
                         Box(
@@ -526,26 +548,139 @@ fun HomeScreen(
                     }
                 }
 
-                // Pixel Bottom Google Search Widget (below the Dock, just like Pixel!)
-                if (settings.showBottomSearchBar) {
-                    Spacer(modifier = Modifier.height(6.dp))
-                    PixelGoogleSearchBar(
-                        onBarClick = {
-                            if (settings.searchBarAction.name == "GOOGLE_APP") {
-                                PixelSearchIntents.launchGoogleSearchApp(context)
-                            } else {
-                                onOpenUniversalSearch()
+                // Bottom Google Search Area (Material 3 Pixel Bar OR Native Google AppWidget)
+                when (settings.bottomSearchBarMode) {
+                    BottomSearchBarMode.MATERIAL_PIXEL -> {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        PixelGoogleSearchBar(
+                            onBarClick = {
+                                if (settings.searchBarAction.name == "GOOGLE_APP") {
+                                    PixelSearchIntents.launchGoogleSearchApp(context)
+                                } else {
+                                    onOpenUniversalSearch()
+                                }
+                            },
+                            onBarLongClick = { showSearchBarMenu = true },
+                            onVoiceClick = { PixelSearchIntents.launchVoiceSearch(context) },
+                            onLensClick = { PixelSearchIntents.launchGoogleLens(context) },
+                            modifier = Modifier
+                                .padding(horizontal = 14.dp)
+                                .padding(bottom = 12.dp),
+                        )
+                    }
+
+                    BottomSearchBarMode.GOOGLE_NATIVE_WIDGET -> {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        val validWidget = remember(settings.bottomSearchWidgetId) {
+                            settings.bottomSearchWidgetId >= 0 &&
+                                widgetHost.getProviderInfo(settings.bottomSearchWidgetId) != null
+                        }
+                        if (validWidget) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp)
+                                    .padding(bottom = 10.dp)
+                                    .height(60.dp)
+                                    .clip(RoundedCornerShape(30.dp))
+                                    .combinedClickable(
+                                        onClick = {},
+                                        onLongClick = { showSearchBarMenu = true },
+                                    ),
+                            ) {
+                                AndroidView(
+                                    factory = { ctx ->
+                                        (widgetHost.createHostView(ctx, settings.bottomSearchWidgetId)
+                                            ?: AppWidgetHostView(ctx)).apply {
+                                            val opts = Bundle()
+                                            updateAppWidgetSize(opts, 340, 56, 400, 64)
+                                        }
+                                    },
+                                    update = { view ->
+                                        view.updateAppWidgetSize(Bundle(), 340, 56, 400, 64)
+                                    },
+                                    modifier = Modifier.fillMaxSize(),
+                                )
                             }
-                        },
-                        onVoiceClick = { PixelSearchIntents.launchVoiceSearch(context) },
-                        onLensClick = { PixelSearchIntents.launchGoogleLens(context) },
-                        modifier = Modifier
-                            .padding(horizontal = 16.dp)
-                            .padding(bottom = 10.dp),
-                    )
-                } else {
-                    Spacer(modifier = Modifier.height(12.dp))
+                        } else {
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f),
+                                shadowElevation = 4.dp,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp)
+                                    .padding(bottom = 12.dp)
+                                    .height(54.dp)
+                                    .clip(CircleShape)
+                                    .combinedClickable(
+                                        onClick = onBindGoogleSearchWidget,
+                                        onLongClick = { showSearchBarMenu = true },
+                                    ),
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center,
+                                    modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+                                ) {
+                                    GoogleGLogo(modifier = Modifier.size(20.dp))
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Text(
+                                        text = "Tap to attach Google native widget",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Medium,
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    BottomSearchBarMode.HIDDEN -> {
+                        Spacer(modifier = Modifier.height(12.dp))
+                    }
                 }
+            }
+        }
+    }
+
+    if (showSearchBarMenu) {
+        ModalBottomSheet(
+            onDismissRequest = { showSearchBarMenu = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = "Bottom Search Bar",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(bottom = 4.dp),
+                )
+                HomeMenuRow(
+                    icon = Icons.Rounded.Settings,
+                    title = "Material 3 Pixel Bar",
+                    subtitle = "N Universal Search, Voice & Google Lens",
+                    onClick = {
+                        showSearchBarMenu = false
+                        onSwitchBottomSearchMode(BottomSearchBarMode.MATERIAL_PIXEL)
+                    },
+                )
+                HomeMenuRow(
+                    icon = Icons.Rounded.Widgets,
+                    title = "Google Native Search Widget",
+                    subtitle = "Use official Google App search bar widget",
+                    onClick = {
+                        showSearchBarMenu = false
+                        onSwitchBottomSearchMode(BottomSearchBarMode.GOOGLE_NATIVE_WIDGET)
+                        onBindGoogleSearchWidget()
+                    },
+                )
             }
         }
     }

@@ -35,6 +35,7 @@ import java.util.concurrent.ConcurrentHashMap
 data class AppIconAssets(
     val fullIcon: ImageBitmap,
     val monochromeIcon: ImageBitmap?,
+    val isAdaptive: Boolean = false,
 )
 
 class AppRepository(private val context: Context) {
@@ -313,22 +314,49 @@ class AppRepository(private val context: Context) {
 
     private fun extractIconAssets(drawable: Drawable): AppIconAssets {
         val sizePx = 144
-        val fullBitmap = drawable.toBitmap(width = sizePx, height = sizePx, config = Bitmap.Config.ARGB_8888)
-        val monoBitmap: Bitmap? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && drawable is AdaptiveIconDrawable) {
-            drawable.monochrome?.let { mono ->
-                val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
-                val canvas = Canvas(bmp)
-                val inset = (sizePx * 0.14f).toInt()
-                mono.setBounds(inset, inset, sizePx - inset, sizePx - inset)
-                mono.draw(canvas)
-                bmp
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && drawable is AdaptiveIconDrawable) {
+            // Render background + foreground unmasked at 1.5x so the 72dp safe zone fills 144x144 edge-to-edge.
+            // This lets Compose clip cleanly to Circle, Squircle, Rounded Square, Teardrop, or Pebble.
+            val pad = sizePx / 4
+            val left = -pad
+            val top = -pad
+            val right = sizePx + pad
+            val bottom = sizePx + pad
+
+            val fullBitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(fullBitmap)
+            drawable.background?.let { bg ->
+                bg.setBounds(left, top, right, bottom)
+                bg.draw(canvas)
             }
-        } else {
-            null
+            drawable.foreground?.let { fg ->
+                fg.setBounds(left, top, right, bottom)
+                fg.draw(canvas)
+            }
+
+            val monoBitmap: Bitmap? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                drawable.monochrome?.let { mono ->
+                    val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+                    val mCanvas = Canvas(bmp)
+                    mono.setBounds(left, top, right, bottom)
+                    mono.draw(mCanvas)
+                    bmp
+                }
+            } else {
+                null
+            }
+            return AppIconAssets(
+                fullIcon = fullBitmap.asImageBitmap(),
+                monochromeIcon = monoBitmap?.asImageBitmap(),
+                isAdaptive = true,
+            )
         }
+
+        val fullBitmap = drawable.toBitmap(width = sizePx, height = sizePx, config = Bitmap.Config.ARGB_8888)
         return AppIconAssets(
             fullIcon = fullBitmap.asImageBitmap(),
-            monochromeIcon = monoBitmap?.asImageBitmap(),
+            monochromeIcon = null,
+            isAdaptive = false,
         )
     }
 

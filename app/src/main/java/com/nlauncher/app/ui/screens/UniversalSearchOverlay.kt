@@ -1,16 +1,20 @@
 package com.nlauncher.app.ui.screens
 
+import android.Manifest
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -26,12 +30,18 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Calculate
+import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Clear
+import androidx.compose.material.icons.rounded.Contacts
+import androidx.compose.material.icons.rounded.Message
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Sms
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
@@ -43,6 +53,7 @@ import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -54,15 +65,22 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nlauncher.app.data.AppEntry
 import com.nlauncher.app.data.AppIconAssets
+import com.nlauncher.app.data.ContactMatch
+import com.nlauncher.app.data.ContactSearchRepository
 import com.nlauncher.app.data.LauncherSettings
+import com.nlauncher.app.data.MessageMatch
 import com.nlauncher.app.data.PackageNotificationInfo
 import com.nlauncher.app.data.SearchEngine
 import com.nlauncher.app.ui.components.AppIconTile
 import com.nlauncher.app.ui.components.GoogleGLogo
 import com.nlauncher.app.ui.components.PixelSearchIntents
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @Composable
 fun UniversalSearchOverlay(
@@ -71,6 +89,7 @@ fun UniversalSearchOverlay(
     badges: Map<String, PackageNotificationInfo>,
     settings: LauncherSettings,
     launchCounts: Map<String, Int>,
+    contactSearchRepo: ContactSearchRepository,
     getAssets: (AppEntry) -> AppIconAssets?,
     onClose: () -> Unit,
     onLaunchApp: (AppEntry) -> Unit,
@@ -79,10 +98,32 @@ fun UniversalSearchOverlay(
 ) {
     val context = LocalContext.current
     var query by remember { mutableStateOf("") }
+    var permTrigger by remember { mutableIntStateOf(0) }
+    var contactMatches by remember { mutableStateOf<List<ContactMatch>>(emptyList()) }
+    var messageMatches by remember { mutableStateOf<List<MessageMatch>>(emptyList()) }
     val focusRequester = remember { FocusRequester() }
+
+    val hasContactsPerm = remember(permTrigger) { contactSearchRepo.hasContactsPermission() }
+    val hasSmsPerm = remember(permTrigger) { contactSearchRepo.hasSmsPermission() }
+
+    val permLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions(),
+    ) {
+        permTrigger++
+    }
 
     LaunchedEffect(Unit) {
         runCatching { focusRequester.requestFocus() }
+    }
+
+    LaunchedEffect(query, permTrigger) {
+        if (query.trim().length >= 2) {
+            contactMatches = contactSearchRepo.searchContacts(query)
+            messageMatches = contactSearchRepo.searchMessages(query)
+        } else {
+            contactMatches = emptyList()
+            messageMatches = emptyList()
+        }
     }
 
     val visibleApps = remember(apps, settings.hiddenPackages) {
@@ -94,6 +135,7 @@ fun UniversalSearchOverlay(
     val mathResult = remember(query) { SearchEngine.evaluateMath(query) }
     val unitResult = remember(query) { SearchEngine.evaluateUnitConversion(query) }
     val settingsJumps = remember(query) { SearchEngine.matchSettingsJumps(query) }
+    val isPhoneQuery = remember(query) { ContactSearchRepository.isPhoneNumberQuery(query) }
 
     Surface(
         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.98f),
@@ -116,7 +158,7 @@ fun UniversalSearchOverlay(
                 TextField(
                     value = query,
                     onValueChange = { query = it },
-                    placeholder = { Text("Search apps, math, settings, web...") },
+                    placeholder = { Text("Search apps, phone, messages, math, web...") },
                     singleLine = true,
                     leadingIcon = {
                         IconButton(onClick = onClose) {
@@ -162,6 +204,100 @@ fun UniversalSearchOverlay(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.weight(1f),
             ) {
+                // Permission helper card for Contacts & Messages search
+                if (!hasContactsPerm || !hasSmsPerm) {
+                    item {
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Contacts,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Search Phone & Messages",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    )
+                                    Text(
+                                        text = "Allow Contacts & SMS access to find people and texts here",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f),
+                                    )
+                                }
+                                FilledTonalButton(
+                                    onClick = {
+                                        permLauncher.launch(
+                                            arrayOf(
+                                                Manifest.permission.READ_CONTACTS,
+                                                Manifest.permission.READ_SMS,
+                                            ),
+                                        )
+                                    },
+                                ) {
+                                    Text("Allow")
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Direct Phone Number Quick Actions
+                if (isPhoneQuery) {
+                    val number = query.trim()
+                    item {
+                        Card(
+                            shape = RoundedCornerShape(22.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = number,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                    Text(
+                                        text = "Phone quick action",
+                                        style = MaterialTheme.typography.bodySmall,
+                                    )
+                                }
+                                IconButton(
+                                    onClick = {
+                                        ContactSearchRepository.dialNumber(context, number)
+                                        onClose()
+                                    },
+                                ) {
+                                    Icon(Icons.Rounded.Call, contentDescription = "Call $number")
+                                }
+                                IconButton(
+                                    onClick = {
+                                        ContactSearchRepository.sendSms(context, number)
+                                        onClose()
+                                    },
+                                ) {
+                                    Icon(Icons.Rounded.Message, contentDescription = "Message $number")
+                                }
+                            }
+                        }
+                    }
+                }
+
                 // Instant Calculator Result
                 if (mathResult != null) {
                     item {
@@ -245,6 +381,148 @@ fun UniversalSearchOverlay(
                                     modifier = Modifier.width(72.dp),
                                 )
                             }
+                        }
+                    }
+                }
+
+                // Phone & Contacts Matches
+                if (contactMatches.isNotEmpty()) {
+                    item {
+                        Text(
+                            text = "Phone & Contacts",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(start = 4.dp),
+                        )
+                    }
+                    items(contactMatches, key = { "${it.id}_${it.phoneNumber}" }) { contact ->
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    ContactSearchRepository.dialNumber(context, contact.phoneNumber)
+                                    onClose()
+                                },
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            ) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Person,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = contact.name,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = contact.phoneNumber,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                IconButton(
+                                    onClick = {
+                                        ContactSearchRepository.dialNumber(context, contact.phoneNumber)
+                                        onClose()
+                                    },
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Call,
+                                        contentDescription = "Call",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
+                                IconButton(
+                                    onClick = {
+                                        ContactSearchRepository.sendSms(context, contact.phoneNumber)
+                                        onClose()
+                                    },
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Message,
+                                        contentDescription = "Message",
+                                        tint = MaterialTheme.colorScheme.secondary,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // SMS Messages Matches
+                if (messageMatches.isNotEmpty()) {
+                    item {
+                        Text(
+                            text = "Messages",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(start = 4.dp),
+                        )
+                    }
+                    items(messageMatches, key = { it.id }) { msg ->
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    ContactSearchRepository.sendSms(context, msg.address)
+                                    onClose()
+                                },
+                        ) {
+                            ListItem(
+                                leadingContent = {
+                                    Icon(
+                                        Icons.Rounded.Sms,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                    )
+                                },
+                                headlineContent = {
+                                    Row(
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        Text(
+                                            text = msg.senderName ?: msg.address,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        Text(
+                                            text = SimpleDateFormat("MMM d", Locale.getDefault()).format(Date(msg.timestamp)),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                },
+                                supportingContent = {
+                                    Text(
+                                        text = msg.body,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                },
+                            )
                         }
                     }
                 }

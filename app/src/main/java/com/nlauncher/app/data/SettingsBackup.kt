@@ -44,7 +44,10 @@ object SettingsBackup {
         put("gridRows", s.gridRows)
         put("dockCount", s.dockCount)
         put("dockSuggestions", s.dockSuggestions)
+        put("frostedDockPill", s.frostedDockPill)
         put("showBottomSearchBar", s.showBottomSearchBar)
+        put("bottomSearchBarMode", s.bottomSearchBarMode.name)
+        put("bottomSearchWidgetId", s.bottomSearchWidgetId)
         put("searchBarAction", s.searchBarAction.name)
         put("atAGlanceEnabled", s.atAGlanceEnabled)
         put("atAGlanceWeather", s.atAGlanceWeather)
@@ -82,13 +85,23 @@ object SettingsBackup {
             dynamicColor = obj.optBoolean("dynamicColor", defaults.dynamicColor),
             themedIcons = obj.optBoolean("themedIcons", defaults.themedIcons),
             iconShape = enumOrDefault(obj.optString("iconShape"), defaults.iconShape),
-            iconScale = obj.optDouble("iconScale", defaults.iconScale.toDouble()).toFloat().coerceIn(0.8f, 1.2f),
+            iconScale = obj.optDouble("iconScale", defaults.iconScale.toDouble()).toFloat().coerceIn(0.70f, 1.35f),
             showHomeLabels = obj.optBoolean("showHomeLabels", defaults.showHomeLabels),
             gridColumns = obj.optInt("gridColumns", defaults.gridColumns).coerceIn(4, 6),
             gridRows = obj.optInt("gridRows", defaults.gridRows).coerceIn(4, 7),
             dockCount = obj.optInt("dockCount", defaults.dockCount).coerceIn(4, 5),
             dockSuggestions = obj.optBoolean("dockSuggestions", defaults.dockSuggestions),
+            frostedDockPill = obj.optBoolean("frostedDockPill", defaults.frostedDockPill),
             showBottomSearchBar = obj.optBoolean("showBottomSearchBar", defaults.showBottomSearchBar),
+            bottomSearchBarMode = enumOrDefault(
+                obj.optString("bottomSearchBarMode"),
+                if (obj.has("showBottomSearchBar") && !obj.optBoolean("showBottomSearchBar", true)) {
+                    BottomSearchBarMode.HIDDEN
+                } else {
+                    defaults.bottomSearchBarMode
+                },
+            ),
+            bottomSearchWidgetId = obj.optInt("bottomSearchWidgetId", defaults.bottomSearchWidgetId),
             searchBarAction = enumOrDefault(obj.optString("searchBarAction"), defaults.searchBarAction),
             atAGlanceEnabled = obj.optBoolean("atAGlanceEnabled", defaults.atAGlanceEnabled),
             atAGlanceWeather = obj.optBoolean("atAGlanceWeather", defaults.atAGlanceWeather),

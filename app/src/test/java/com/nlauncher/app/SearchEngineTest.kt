@@ -2,8 +2,10 @@ package com.nlauncher.app
 
 import com.nlauncher.app.data.AppCategory
 import com.nlauncher.app.data.AppEntry
+import com.nlauncher.app.data.ContactSearchRepository
 import com.nlauncher.app.data.SearchEngine
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -41,5 +43,13 @@ class SearchEngineTest {
     fun matchSettingsJumps_findsRelevantSettings() {
         val jumps = SearchEngine.matchSettingsJumps("wifi")
         assertTrue(jumps.any { it.id == "wifi" })
+    }
+
+    @Test
+    fun phoneNumberDetection_andNormalization_workCleanly() {
+        assertTrue(ContactSearchRepository.isPhoneNumberQuery("+91 98765 43210"))
+        assertTrue(ContactSearchRepository.isPhoneNumberQuery("1234"))
+        assertFalse(ContactSearchRepository.isPhoneNumberQuery("whatsapp"))
+        assertEquals("+919876543210", ContactSearchRepository.normalizePhone("+91 (987) 654-3210"))
     }
 }

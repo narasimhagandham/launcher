@@ -78,7 +78,9 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.nlauncher.app.BuildConfig
 import com.nlauncher.app.data.AppEntry
+import com.nlauncher.app.data.AppIconAssets
 import com.nlauncher.app.data.BadgeStyle
+import com.nlauncher.app.data.BottomSearchBarMode
 import com.nlauncher.app.data.DrawerLayoutMode
 import com.nlauncher.app.data.IconShape
 import com.nlauncher.app.data.LauncherSettings
@@ -88,6 +90,7 @@ import com.nlauncher.app.data.SwipeDownAction
 import com.nlauncher.app.data.ThemeMode
 import com.nlauncher.app.service.NLockAccessibilityService
 import com.nlauncher.app.service.NNotificationListenerService
+import com.nlauncher.app.ui.components.AppIconTile
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -96,6 +99,7 @@ import kotlin.math.roundToInt
 fun SettingsScreen(
     settings: LauncherSettings,
     apps: List<AppEntry>,
+    getAssets: (AppEntry) -> AppIconAssets?,
     onUpdateSettings: ((LauncherSettings) -> LauncherSettings) -> Unit,
     onExportBackupJson: () -> String,
     onImportBackupJson: (String) -> Boolean,
@@ -124,6 +128,14 @@ fun SettingsScreen(
                 PackageManager.PERMISSION_GRANTED,
         )
     }
+    var contactsSmsGranted by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) ==
+                PackageManager.PERMISSION_GRANTED &&
+                ContextCompat.checkSelfPermission(context, Manifest.permission.READ_SMS) ==
+                PackageManager.PERMISSION_GRANTED,
+        )
+    }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -134,6 +146,10 @@ fun SettingsScreen(
                 calendarGranted = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) ==
                     PackageManager.PERMISSION_GRANTED
                 locationGranted = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) ==
+                    PackageManager.PERMISSION_GRANTED
+                contactsSmsGranted = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) ==
+                    PackageManager.PERMISSION_GRANTED &&
+                    ContextCompat.checkSelfPermission(context, Manifest.permission.READ_SMS) ==
                     PackageManager.PERMISSION_GRANTED
             }
         }
@@ -146,6 +162,11 @@ fun SettingsScreen(
     ) { results ->
         calendarGranted = results[Manifest.permission.READ_CALENDAR] ?: calendarGranted
         locationGranted = results[Manifest.permission.ACCESS_COARSE_LOCATION] ?: locationGranted
+        val contactsOk = results[Manifest.permission.READ_CONTACTS]
+            ?: (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED)
+        val smsOk = results[Manifest.permission.READ_SMS]
+            ?: (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED)
+        contactsSmsGranted = contactsOk && smsOk
     }
 
     val exportLauncher = rememberLauncherForActivityResult(
@@ -262,6 +283,24 @@ fun SettingsScreen(
                             )
                         },
                     )
+                    HorizontalDivider()
+                    PermissionActionRow(
+                        title = "Phone & Messages search",
+                        subtitle = if (contactsSmsGranted) {
+                            "Contacts & SMS search enabled in Universal Search"
+                        } else {
+                            "Allow Contacts & SMS access to search people & texts"
+                        },
+                        granted = contactsSmsGranted,
+                        onClick = {
+                            permLauncher.launch(
+                                arrayOf(
+                                    Manifest.permission.READ_CONTACTS,
+                                    Manifest.permission.READ_SMS,
+                                ),
+                            )
+                        },
+                    )
                 }
             }
 
@@ -299,11 +338,26 @@ fun SettingsScreen(
                 SettingsSectionHeader(icon = Icons.Rounded.Home, title = "Home Screen & Google Search Bar")
                 Spacer(modifier = Modifier.height(8.dp))
                 SettingsGroupCard {
+                    EnumPickerRow(
+                        title = "Bottom search bar style",
+                        selected = settings.bottomSearchBarMode,
+                        values = BottomSearchBarMode.entries,
+                        labelOf = { it.label },
+                        onSelect = { mode ->
+                            onUpdateSettings {
+                                it.copy(
+                                    bottomSearchBarMode = mode,
+                                    showBottomSearchBar = mode != BottomSearchBarMode.HIDDEN,
+                                )
+                            }
+                        },
+                    )
+                    HorizontalDivider()
                     SwitchRow(
-                        title = "Bottom Google Search bar",
-                        subtitle = "Show Pixel-style search pill below the dock",
-                        checked = settings.showBottomSearchBar,
-                        onCheckedChange = { v -> onUpdateSettings { it.copy(showBottomSearchBar = v) } },
+                        title = "Frosted glass dock pill",
+                        subtitle = "Material 3 translucent container behind bottom dock icons",
+                        checked = settings.frostedDockPill,
+                        onCheckedChange = { v -> onUpdateSettings { it.copy(frostedDockPill = v) } },
                     )
                     HorizontalDivider()
                     EnumPickerRow(
@@ -482,8 +536,34 @@ fun SettingsScreen(
                         Slider(
                             value = settings.iconScale,
                             onValueChange = { v -> onUpdateSettings { it.copy(iconScale = v) } },
-                            valueRange = 0.85f..1.15f,
+                            valueRange = 0.70f..1.35f,
                         )
+                        val previewApps = remember(apps) { apps.filter { !it.isWorkProfile }.take(4) }
+                        if (previewApps.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Row(
+                                horizontalArrangement = Arrangement.SpaceEvenly,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                previewApps.forEach { previewApp ->
+                                    AppIconTile(
+                                        app = previewApp,
+                                        assets = getAssets(previewApp),
+                                        notificationCount = if (previewApp == previewApps.first()) 3 else 0,
+                                        badgeStyle = settings.notificationBadgeStyle,
+                                        iconShape = settings.iconShape,
+                                        themedIcons = settings.themedIcons,
+                                        iconSize = (54f * settings.iconScale).dp,
+                                        showLabel = settings.showHomeLabels,
+                                        allowLongNames = false,
+                                        onWallpaper = false,
+                                        onClick = {},
+                                        onLongClick = {},
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                            }
+                        }
                     }
                     HorizontalDivider()
                     Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {

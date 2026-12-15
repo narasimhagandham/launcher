@@ -28,6 +28,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     val badgeRepo = app.notificationBadgeRepository
     val glanceRepo = app.atAGlanceRepository
     val widgetHost = app.widgetHostController
+    val contactSearchRepo = app.contactSearchRepository
 
     val apps: StateFlow<List<AppEntry>> = appRepo.apps
     val settings: StateFlow<LauncherSettings> = prefsRepo.settings

@@ -64,6 +64,18 @@ class WidgetHostController(private val context: Context) {
     fun getProviderInfo(appWidgetId: Int): AppWidgetProviderInfo? =
         runCatching { appWidgetManager.getAppWidgetInfo(appWidgetId) }.getOrNull()
 
+    fun findGoogleSearchWidgetProvider(): WidgetProviderItem? {
+        val googleProviders = getInstalledWidgetProviders()
+            .filter { it.packageName == "com.google.android.googlequicksearchbox" }
+        if (googleProviders.isEmpty()) return null
+        return googleProviders.firstOrNull {
+            it.className.contains("SearchWidget", ignoreCase = true) ||
+                it.className.contains("Qsb", ignoreCase = true)
+        } ?: googleProviders.firstOrNull {
+            it.widgetLabel.contains("Search", ignoreCase = true) && it.minCellsY <= 2
+        } ?: googleProviders.minByOrNull { it.minCellsY }
+    }
+
     fun createHostView(hostContext: Context, appWidgetId: Int): AppWidgetHostView? {
         val info = getProviderInfo(appWidgetId) ?: return null
         return runCatching {

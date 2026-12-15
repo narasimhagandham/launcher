@@ -1,13 +1,16 @@
 package com.nlauncher.app.ui.components
 
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.speech.RecognizerIntent
+import android.widget.Toast
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -24,6 +27,7 @@ import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -31,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -38,64 +43,91 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun PixelGoogleSearchBar(
     onBarClick: () -> Unit,
+    onBarLongClick: () -> Unit,
     onVoiceClick: () -> Unit,
     onLensClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val bgColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f)
-    val borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+    val bgBrush = Brush.horizontalGradient(
+        colors = listOf(
+            MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f),
+            MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.92f),
+        ),
+    )
+    val borderColor = Color.White.copy(alpha = 0.24f)
 
-    Row(
+    Surface(
+        shape = CircleShape,
+        color = Color.Transparent,
+        shadowElevation = 6.dp,
         modifier = modifier
             .fillMaxWidth()
             .height(54.dp)
             .clip(CircleShape)
-            .background(bgColor, CircleShape)
+            .background(bgBrush, CircleShape)
             .border(1.dp, borderColor, CircleShape)
-            .clickable(onClick = onBarClick)
-            .padding(start = 16.dp, end = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
+            .combinedClickable(
+                onClick = onBarClick,
+                onLongClick = onBarLongClick,
+            ),
     ) {
         Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.weight(1f),
+            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            GoogleGLogo(modifier = Modifier.size(22.dp))
-            Spacer(modifier = Modifier.width(12.dp))
-            Text(
-                text = "Search",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Normal,
-            )
-        }
-
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(
-                onClick = onVoiceClick,
-                modifier = Modifier.size(42.dp),
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f),
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Mic,
-                    contentDescription = "Voice search",
-                    tint = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(22.dp),
+                GoogleGLogo(modifier = Modifier.size(22.dp))
+                Spacer(modifier = Modifier.width(12.dp))
+                Text(
+                    text = "Search",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Normal,
                 )
             }
-            IconButton(
-                onClick = onLensClick,
-                modifier = Modifier.size(42.dp),
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.CenterFocusStrong,
-                    contentDescription = "Google Lens",
-                    tint = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(21.dp),
-                )
+                IconButton(
+                    onClick = onVoiceClick,
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Mic,
+                        contentDescription = "Voice search",
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                IconButton(
+                    onClick = onLensClick,
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f)),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.CenterFocusStrong,
+                        contentDescription = "Google Lens",
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
             }
         }
     }
@@ -110,7 +142,6 @@ fun GoogleGLogo(modifier: Modifier = Modifier) {
         val topLeft = Offset(inset, inset)
         val stroke = Stroke(width = strokeWidth, cap = StrokeCap.Butt)
 
-        // Red (top-left to top-right)
         drawArc(
             color = Color(0xFFEA4335),
             startAngle = 215f,
@@ -120,7 +151,6 @@ fun GoogleGLogo(modifier: Modifier = Modifier) {
             size = arcSize,
             style = stroke,
         )
-        // Yellow (left)
         drawArc(
             color = Color(0xFFFBBC05),
             startAngle = 145f,
@@ -130,7 +160,6 @@ fun GoogleGLogo(modifier: Modifier = Modifier) {
             size = arcSize,
             style = stroke,
         )
-        // Green (bottom)
         drawArc(
             color = Color(0xFF34A853),
             startAngle = 45f,
@@ -140,7 +169,6 @@ fun GoogleGLogo(modifier: Modifier = Modifier) {
             size = arcSize,
             style = stroke,
         )
-        // Blue (right bottom arc + horizontal bar)
         drawArc(
             color = Color(0xFF4285F4),
             startAngle = -5f,
@@ -168,52 +196,78 @@ object PixelSearchIntents {
                 putExtra("query", query)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            if (runCatching { context.startActivity(webSearch); true }.getOrDefault(false)) return
+            if (tryStart(context, webSearch)) return
             val browserIntent = Intent(
                 Intent.ACTION_VIEW,
                 Uri.parse("https://www.google.com/search?q=${Uri.encode(query)}"),
             ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            runCatching { context.startActivity(browserIntent) }
+            tryStart(context, browserIntent)
             return
         }
 
         val googleIntent = context.packageManager.getLaunchIntentForPackage(googlePkg)?.apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        val launched = googleIntent?.let {
-            runCatching { context.startActivity(it); true }.getOrDefault(false)
-        } ?: false
-        if (!launched) {
-            val fallback = Intent(Intent.ACTION_WEB_SEARCH).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            runCatching { context.startActivity(fallback) }
-        }
+        if (googleIntent != null && tryStart(context, googleIntent)) return
+        tryStart(context, Intent(Intent.ACTION_WEB_SEARCH).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
     fun launchVoiceSearch(context: Context) {
-        val voiceIntent = Intent(RecognizerIntent.ACTION_WEB_SEARCH).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val candidates = listOf(
+            Intent(RecognizerIntent.ACTION_WEB_SEARCH),
+            Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(
+                RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
+            ),
+            Intent("android.intent.action.VOICE_COMMAND"),
+            Intent(Intent.ACTION_MAIN).setComponent(
+                ComponentName(
+                    "com.google.android.googlequicksearchbox",
+                    "com.google.android.googlequicksearchbox.VoiceSearchActivity",
+                ),
+            ),
+        )
+        for (intent in candidates) {
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (tryStart(context, intent)) return
         }
-        val ok = runCatching { context.startActivity(voiceIntent); true }.getOrDefault(false)
-        if (!ok) {
-            val speech = Intent("android.intent.action.VOICE_COMMAND").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            runCatching { context.startActivity(speech) }
-        }
+        Toast.makeText(context, "Voice search app not found", Toast.LENGTH_SHORT).show()
     }
 
     fun launchGoogleLens(context: Context) {
-        val lensPackages = listOf("com.google.ar.lens", "com.google.android.googlequicksearchbox")
-        for (pkg in lensPackages) {
-            val intent = context.packageManager.getLaunchIntentForPackage(pkg)?.apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            if (pkg == "com.google.ar.lens" && intent != null) {
-                if (runCatching { context.startActivity(intent); true }.getOrDefault(false)) return
-            }
+        val candidates = listOf(
+            // Android 13-15 Google App bundled Lens activity
+            Intent(Intent.ACTION_VIEW).setComponent(
+                ComponentName(
+                    "com.google.android.googlequicksearchbox",
+                    "com.google.android.apps.search.lens.LensActivity",
+                ),
+            ),
+            Intent("com.google.android.googlequicksearchbox.LENS"),
+            Intent(Intent.ACTION_VIEW, Uri.parse("googleapp://lens")),
+            Intent(Intent.ACTION_VIEW, Uri.parse("google://lens")),
+            // Standalone Google Lens package fallback
+            Intent(Intent.ACTION_MAIN).setComponent(
+                ComponentName(
+                    "com.google.ar.lens",
+                    "com.google.vr.apps.ornament.app.lens.LensLauncherActivity",
+                ),
+            ),
+            context.packageManager.getLaunchIntentForPackage("com.google.ar.lens"),
+            Intent(Intent.ACTION_VIEW, Uri.parse("https://lens.google.com/")),
+        ).filterNotNull()
+
+        for (intent in candidates) {
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (tryStart(context, intent)) return
         }
-        val lensDeepLink = Intent(Intent.ACTION_VIEW, Uri.parse("google://lens")).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        if (runCatching { context.startActivity(lensDeepLink); true }.getOrDefault(false)) return
-        launchGoogleSearchApp(context)
+        Toast.makeText(context, "Google Lens is not available on this device", Toast.LENGTH_SHORT).show()
     }
+
+    private fun tryStart(context: Context, intent: Intent): Boolean = runCatching {
+        val resolved = intent.resolveActivity(context.packageManager) != null || intent.component != null
+        if (!resolved) return false
+        context.startActivity(intent)
+        true
+    }.getOrDefault(false)
 }

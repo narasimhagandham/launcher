@@ -27,6 +27,7 @@ class SettingsActivity : ComponentActivity() {
                 SettingsScreen(
                     settings = settings,
                     apps = apps,
+                    getAssets = vm::getIconAssets,
                     onUpdateSettings = vm::updateSettings,
                     onExportBackupJson = vm::exportBackupJson,
                     onImportBackupJson = vm::importBackupJson,

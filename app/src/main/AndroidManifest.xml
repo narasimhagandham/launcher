@@ -21,6 +21,12 @@
     <!-- Optional: At a Glance upcoming calendar events -->
     <uses-permission android:name="android.permission.READ_CALENDAR" />
 
+    <!-- Optional: Search Contacts & Phone numbers in Universal Search -->
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
+
+    <!-- Optional: Search SMS Messages in Universal Search -->
+    <uses-permission android:name="android.permission.READ_SMS" />
+
     <!-- Optional: Moto G05 Bluetooth audio battery / device status in At a Glance -->
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
 
@@ -44,6 +50,8 @@
         <intent>
             <action android:name="android.speech.action.WEB_SEARCH" />
         </intent>
+        <package android:name="com.google.android.googlequicksearchbox" />
+        <package android:name="com.google.ar.lens" />
     </queries>
 
     <application

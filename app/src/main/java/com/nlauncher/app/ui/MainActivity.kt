@@ -35,6 +35,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.core.content.ContextCompat
 import com.nlauncher.app.data.AppEntry
+import com.nlauncher.app.data.BottomSearchBarMode
 import com.nlauncher.app.data.HomeItem
 import com.nlauncher.app.data.WidgetProviderItem
 import com.nlauncher.app.service.NLockAccessibilityService
@@ -82,6 +83,7 @@ class MainActivity : FragmentActivity() {
 
             var pendingWidgetBind by remember { mutableStateOf<Pair<Int, WidgetProviderItem>?>(null) }
             var pendingWidgetTargetPage by remember { mutableIntStateOf(0) }
+            var pendingBottomWidgetId by remember { mutableIntStateOf(-1) }
 
             val widgetBindLauncher = rememberLauncherForActivityResult(
                 ActivityResultContracts.StartActivityForResult(),
@@ -94,6 +96,54 @@ class MainActivity : FragmentActivity() {
                     } else {
                         vm.widgetHost.deleteWidgetId(pending.first)
                     }
+                }
+            }
+
+            val bottomWidgetBindLauncher = rememberLauncherForActivityResult(
+                ActivityResultContracts.StartActivityForResult(),
+            ) { result ->
+                val id = pendingBottomWidgetId
+                pendingBottomWidgetId = -1
+                if (id >= 0) {
+                    if (result.resultCode == RESULT_OK) {
+                        vm.updateSettings {
+                            it.copy(
+                                bottomSearchBarMode = BottomSearchBarMode.GOOGLE_NATIVE_WIDGET,
+                                bottomSearchWidgetId = id,
+                            )
+                        }
+                    } else {
+                        vm.widgetHost.deleteWidgetId(id)
+                    }
+                }
+            }
+
+            fun bindGoogleSearchWidget() {
+                val existingId = settings.bottomSearchWidgetId
+                if (existingId >= 0 && vm.widgetHost.getProviderInfo(existingId) != null) {
+                    vm.updateSettings { it.copy(bottomSearchBarMode = BottomSearchBarMode.GOOGLE_NATIVE_WIDGET) }
+                    return
+                }
+                val provider = vm.widgetHost.findGoogleSearchWidgetProvider()
+                if (provider == null) {
+                    Toast.makeText(
+                        this@MainActivity,
+                        "Google Search widget not found on device",
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                    return
+                }
+                val newId = vm.widgetHost.allocateWidgetId()
+                if (vm.widgetHost.tryBindWidget(newId, provider)) {
+                    vm.updateSettings {
+                        it.copy(
+                            bottomSearchBarMode = BottomSearchBarMode.GOOGLE_NATIVE_WIDGET,
+                            bottomSearchWidgetId = newId,
+                        )
+                    }
+                } else {
+                    pendingBottomWidgetId = newId
+                    bottomWidgetBindLauncher.launch(vm.widgetHost.buildBindIntent(newId, provider))
                 }
             }
 
@@ -196,6 +246,10 @@ class MainActivity : FragmentActivity() {
                                 startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
                             }
                         },
+                        onBindGoogleSearchWidget = { bindGoogleSearchWidget() },
+                        onSwitchBottomSearchMode = { mode ->
+                            vm.updateSettings { it.copy(bottomSearchBarMode = mode) }
+                        },
                         onRefreshWeather = { vm.refreshAtAGlance(forceWeather = true) },
                         onQuickNoteChange = vm::setQuickNote,
                         goToHomeSignal = homePressSignal,
@@ -253,6 +307,7 @@ class MainActivity : FragmentActivity() {
                             badges = badges,
                             settings = settings,
                             launchCounts = launchCounts,
+                            contactSearchRepo = vm.contactSearchRepo,
                             getAssets = vm::getIconAssets,
                             onClose = { showUniversalSearch = false },
                             onLaunchApp = vm::launchApp,

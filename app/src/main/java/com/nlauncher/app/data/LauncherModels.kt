@@ -30,6 +30,12 @@ enum class SearchBarAction(val label: String) {
     GOOGLE_APP("Google App Search"),
 }
 
+enum class BottomSearchBarMode(val label: String) {
+    MATERIAL_PIXEL("Material 3 Pixel Bar"),
+    GOOGLE_NATIVE_WIDGET("Google Native Widget"),
+    HIDDEN("Hidden"),
+}
+
 enum class LeftFeedMode(val label: String) {
     GLANCE_FEED("N Glance Feed"),
     GOOGLE_DISCOVER("Google Discover"),
@@ -67,7 +73,10 @@ data class LauncherSettings(
     val gridRows: Int = 5,
     val dockCount: Int = 5,
     val dockSuggestions: Boolean = true,
+    val frostedDockPill: Boolean = true,
     val showBottomSearchBar: Boolean = true,
+    val bottomSearchBarMode: BottomSearchBarMode = BottomSearchBarMode.MATERIAL_PIXEL,
+    val bottomSearchWidgetId: Int = -1,
     val searchBarAction: SearchBarAction = SearchBarAction.UNIVERSAL_SEARCH,
     val atAGlanceEnabled: Boolean = true,
     val atAGlanceWeather: Boolean = true,

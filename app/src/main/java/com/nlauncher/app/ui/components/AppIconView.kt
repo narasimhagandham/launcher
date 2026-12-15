@@ -51,13 +51,24 @@ import com.nlauncher.app.service.NotificationBadgeAggregator
 
 fun iconShapeToComposeShape(iconShape: IconShape): Shape = when (iconShape) {
     IconShape.CIRCLE -> CircleShape
-    IconShape.SQUIRCLE -> RoundedCornerShape(30)
-    IconShape.ROUNDED_SQUARE -> RoundedCornerShape(22)
+    IconShape.SQUIRCLE -> GenericShape { size, _ ->
+        val w = size.width
+        val h = size.height
+        val cx = w / 2f
+        val cy = h / 2f
+        moveTo(cx, 0f)
+        cubicTo(w * 0.90f, 0f, w, h * 0.10f, w, cy)
+        cubicTo(w, h * 0.90f, w * 0.90f, h, cx, h)
+        cubicTo(w * 0.10f, h, 0f, h * 0.90f, 0f, cy)
+        cubicTo(0f, h * 0.10f, w * 0.10f, 0f, cx, 0f)
+        close()
+    }
+    IconShape.ROUNDED_SQUARE -> RoundedCornerShape(20)
     IconShape.TEARDROP -> RoundedCornerShape(
         topStartPercent = 50,
         topEndPercent = 50,
         bottomStartPercent = 50,
-        bottomEndPercent = 14,
+        bottomEndPercent = 12,
     )
     IconShape.PEBBLE -> GenericShape { size, _ ->
         val w = size.width
@@ -256,27 +267,44 @@ fun AppIconGraphic(
             }
         } else {
             val grayscale = remember {
-                ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0.15f) })
+                ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
             }
             Box(
-                modifier = modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh, shape),
+                modifier = modifier
+                    .background(MaterialTheme.colorScheme.primaryContainer, shape),
                 contentAlignment = Alignment.Center,
             ) {
                 Image(
                     bitmap = assets.fullIcon,
                     contentDescription = label,
-                    contentScale = ContentScale.Crop,
+                    contentScale = if (assets.isAdaptive) ContentScale.Crop else ContentScale.Fit,
                     colorFilter = grayscale,
-                    modifier = Modifier.fillMaxSize(),
+                    alpha = 0.78f,
+                    modifier = Modifier
+                        .fillMaxSize(if (assets.isAdaptive) 1f else 0.78f)
+                        .clip(shape),
                 )
             }
         }
-    } else {
+    } else if (assets.isAdaptive) {
         Image(
             bitmap = assets.fullIcon,
             contentDescription = label,
             contentScale = ContentScale.Crop,
             modifier = modifier,
         )
+    } else {
+        // Legacy non-adaptive icons get a clean shaped backing so IconShape applies uniformly
+        Box(
+            modifier = modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh, shape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Image(
+                bitmap = assets.fullIcon,
+                contentDescription = label,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize(0.80f),
+            )
+        }
     }
 }

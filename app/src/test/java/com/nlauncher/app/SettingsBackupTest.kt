@@ -2,6 +2,7 @@ package com.nlauncher.app
 
 import com.nlauncher.app.data.AppRef
 import com.nlauncher.app.data.BadgeStyle
+import com.nlauncher.app.data.BottomSearchBarMode
 import com.nlauncher.app.data.DrawerLayoutMode
 import com.nlauncher.app.data.HomeItem
 import com.nlauncher.app.data.IconShape
@@ -30,7 +31,10 @@ class SettingsBackupTest {
             gridRows = 6,
             dockCount = 4,
             dockSuggestions = false,
+            frostedDockPill = false,
             showBottomSearchBar = true,
+            bottomSearchBarMode = BottomSearchBarMode.GOOGLE_NATIVE_WIDGET,
+            bottomSearchWidgetId = 77,
             searchBarAction = SearchBarAction.GOOGLE_APP,
             atAGlanceEnabled = true,
             atAGlanceWeather = true,
