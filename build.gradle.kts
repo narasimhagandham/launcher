@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 The Android Open Source Project
+ * Copyright 2026 N Launcher
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -15,30 +15,7 @@
  */
 
 plugins {
-    alias(libs.plugins.gradle.versions)
-    alias(libs.plugins.version.catalog.update)
     alias(libs.plugins.android.application) apply false
     alias(libs.plugins.kotlin.parcelize) apply false
     alias(libs.plugins.compose) apply false
-    alias(libs.plugins.spotless) apply false
-}
-
-apply("${project.rootDir}/buildscripts/toml-updater-config.gradle")
-
-subprojects {
-    apply(plugin = "com.diffplug.spotless")
-    configure<com.diffplug.gradle.spotless.SpotlessExtension> {
-        kotlin {
-            target("**/*.kt")
-            targetExclude("${layout.buildDirectory}/**/*.kt")
-            ktlint()
-            licenseHeaderFile(rootProject.file("spotless/copyright.kt"))
-        }
-        kotlinGradle {
-            target("*.gradle.kts")
-            targetExclude("${layout.buildDirectory}/**/*.kt")
-            ktlint()
-            licenseHeaderFile(rootProject.file("spotless/copyright.kt"), "(^(?![\\/ ]\\*).*$)")
-        }
-    }
 }
