@@ -168,5 +168,26 @@ class ContactSearchRepository(private val context: Context) {
                 context.startActivity(intent)
             }
         }
+
+        fun openWhatsAppChat(context: Context, rawPhone: String) {
+            val digits = rawPhone.filter { it.isDigit() }
+            val normalized = when {
+                digits.length == 10 -> "91$digits"
+                else -> digits
+            }
+            val url = "https://wa.me/$normalized"
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                setPackage("com.whatsapp")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            val started = runCatching { context.startActivity(intent); true }.getOrDefault(false)
+            if (!started) {
+                runCatching {
+                    context.startActivity(
+                        Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    )
+                }
+            }
+        }
     }
 }

@@ -140,6 +140,30 @@ fun UniversalSearchOverlay(
     val unitResult = remember(query) { SearchEngine.evaluateUnitConversion(query) }
     val settingsJumps = remember(query) { SearchEngine.matchSettingsJumps(query) }
     val isPhoneQuery = remember(query) { ContactSearchRepository.isPhoneNumberQuery(query) }
+    val installedPackages = remember(apps) { apps.map { it.packageName }.toSet() }
+    val whatsappInstalled = remember(installedPackages) { "com.whatsapp" in installedPackages }
+    val activeProviders = remember(settings.enabledSearchApps, installedPackages) {
+        SearchEngine.universalSearchAppProviders.filter { provider ->
+            provider.id in settings.enabledSearchApps &&
+                (provider.urlTemplate != null || provider.packageName in installedPackages)
+        }
+    }
+    val notificationMatches = remember(badges, query, apps) {
+        val q = query.trim().lowercase()
+        if (q.length < 2) {
+            emptyList()
+        } else {
+            val appNames = apps.associate { it.packageName to it.label }
+            badges.values.flatMap { info ->
+                val appLabel = appNames[info.packageName] ?: info.packageName
+                info.previews.filter { p ->
+                    p.title.lowercase().contains(q) ||
+                        p.text.lowercase().contains(q) ||
+                        appLabel.lowercase().contains(q)
+                }.map { p -> Triple(appLabel, info.packageName, p) }
+            }.sortedByDescending { it.third.timestamp }.take(6)
+        }
+    }
 
     Surface(
         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.98f),
@@ -296,6 +320,20 @@ fun UniversalSearchOverlay(
                                     },
                                 ) {
                                     Icon(Icons.Rounded.Message, contentDescription = "Message $number")
+                                }
+                                if (whatsappInstalled) {
+                                    IconButton(
+                                        onClick = {
+                                            ContactSearchRepository.openWhatsAppChat(context, number)
+                                            onClose()
+                                        },
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.Sms,
+                                            contentDescription = "WhatsApp $number",
+                                            tint = Color(0xFF25D366),
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -466,7 +504,72 @@ fun UniversalSearchOverlay(
                                         tint = MaterialTheme.colorScheme.secondary,
                                     )
                                 }
+                                if (whatsappInstalled) {
+                                    IconButton(
+                                        onClick = {
+                                            ContactSearchRepository.openWhatsAppChat(context, contact.phoneNumber)
+                                            onClose()
+                                        },
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.Sms,
+                                            contentDescription = "WhatsApp",
+                                            tint = Color(0xFF25D366),
+                                        )
+                                    }
+                                }
                             }
+                        }
+                    }
+                }
+
+                // Active App Notification Messages (WhatsApp, Telegram, etc.)
+                if (notificationMatches.isNotEmpty()) {
+                    item {
+                        Text(
+                            text = "Recent app messages",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(start = 4.dp),
+                        )
+                    }
+                    items(notificationMatches, key = { it.third.key }) { (appLabel, _, preview) ->
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    preview.contentIntent?.let { runCatching { it.send() } }
+                                    onClose()
+                                },
+                        ) {
+                            ListItem(
+                                leadingContent = {
+                                    Icon(
+                                        Icons.Rounded.Message,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.tertiary,
+                                    )
+                                },
+                                headlineContent = {
+                                    Text(
+                                        text = "${preview.title} · $appLabel",
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                },
+                                supportingContent = {
+                                    if (preview.text.isNotBlank()) {
+                                        Text(
+                                            text = preview.text,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                },
+                            )
                         }
                     }
                 }
@@ -566,60 +669,51 @@ fun UniversalSearchOverlay(
                 }
 
                 // Configured Quick-Search Apps (Rapido, Google, YouTube, Maps, Play Store, etc.)
-                if (query.isNotBlank()) {
-                    val installedPackages = remember(apps) { apps.map { it.packageName }.toSet() }
-                    val activeProviders = remember(settings.enabledSearchApps, installedPackages) {
-                        SearchEngine.universalSearchAppProviders.filter { provider ->
-                            provider.id in settings.enabledSearchApps &&
-                                (provider.urlTemplate != null || provider.packageName in installedPackages)
-                        }
+                if (query.isNotBlank() && activeProviders.isNotEmpty()) {
+                    item {
+                        Text(
+                            text = "Search in apps",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(start = 4.dp, top = 4.dp),
+                        )
                     }
-                    if (activeProviders.isNotEmpty()) {
-                        item {
-                            Text(
-                                text = "Search in apps",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(start = 4.dp, top = 4.dp),
+                    val encoded = Uri.encode(query)
+                    items(activeProviders, key = { it.id }) { provider ->
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    launchAppSearch(context, provider, query, encoded, provider.packageName in installedPackages)
+                                    onClose()
+                                },
+                        ) {
+                            ListItem(
+                                leadingContent = {
+                                    Icon(
+                                        Icons.Rounded.Public,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                    )
+                                },
+                                headlineContent = {
+                                    Text(
+                                        text = "Search \"${query.trim()}\" in ${provider.name}",
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                },
+                                supportingContent = {
+                                    Text(
+                                        text = provider.subtitle,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                },
                             )
-                        }
-                        val encoded = Uri.encode(query)
-                        items(activeProviders, key = { it.id }) { provider ->
-                            Surface(
-                                shape = RoundedCornerShape(18.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        launchAppSearch(context, provider, query, encoded, provider.packageName in installedPackages)
-                                        onClose()
-                                    },
-                            ) {
-                                ListItem(
-                                    leadingContent = {
-                                        Icon(
-                                            Icons.Rounded.Public,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                        )
-                                    },
-                                    headlineContent = {
-                                        Text(
-                                            text = "Search \"${query.trim()}\" in ${provider.name}",
-                                            fontWeight = FontWeight.Medium,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    },
-                                    supportingContent = {
-                                        Text(
-                                            text = provider.subtitle,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    },
-                                )
-                            }
                         }
                     }
                 }
