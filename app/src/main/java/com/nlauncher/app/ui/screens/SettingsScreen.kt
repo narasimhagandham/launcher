@@ -7,6 +7,8 @@ import android.content.pm.PackageManager
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -30,6 +32,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Gesture
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.RestartAlt
@@ -69,6 +72,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
@@ -205,6 +210,11 @@ fun SettingsScreen(
     var showHiddenDialog by remember { mutableStateOf(false) }
     var showCityDialog by remember { mutableStateOf(false) }
     var showResetConfirm by remember { mutableStateOf(false) }
+    var expandedSection by remember { mutableStateOf<String?>(null) }
+    val installedSearchProviders = remember(apps) {
+        val installed = apps.map { it.packageName }.toSet()
+        SearchEngine.universalSearchAppProviders.filter { it.packageName in installed }
+    }
 
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -231,10 +241,20 @@ fun SettingsScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp),
             modifier = Modifier.fillMaxSize(),
         ) {
+            fun section(icon: ImageVector, title: String, content: @Composable () -> Unit) {
+                item(key = title) {
+                    CollapsibleSection(
+                        icon = icon,
+                        title = title,
+                        expanded = expandedSection == title,
+                        onToggle = { expandedSection = if (expandedSection == title) null else title },
+                        content = content,
+                    )
+                }
+            }
+
             // System Setup & Moto G05 Permissions Card
-            item {
-                SettingsSectionHeader(icon = Icons.Rounded.NotificationsActive, title = "Permissions & Setup")
-                Spacer(modifier = Modifier.height(8.dp))
+            section(icon = Icons.Rounded.NotificationsActive, title = "Permissions & Setup") {
                 SettingsGroupCard {
                     PermissionActionRow(
                         title = "Default Home app",
@@ -308,9 +328,7 @@ fun SettingsScreen(
             }
 
             // Notification Counts & Badges
-            item {
-                SettingsSectionHeader(icon = Icons.Rounded.NotificationsActive, title = "Notification Counts & Badges")
-                Spacer(modifier = Modifier.height(8.dp))
+            section(icon = Icons.Rounded.NotificationsActive, title = "Notification Counts & Badges") {
                 SettingsGroupCard {
                     EnumPickerRow(
                         title = "App icon badge style",
@@ -337,9 +355,7 @@ fun SettingsScreen(
             }
 
             // Home Screen & Pixel Search Bar
-            item {
-                SettingsSectionHeader(icon = Icons.Rounded.Home, title = "Home Screen & Google Search Bar")
-                Spacer(modifier = Modifier.height(8.dp))
+            section(icon = Icons.Rounded.Home, title = "Home Screen & Google Search Bar") {
                 SettingsGroupCard {
                     EnumPickerRow(
                         title = "Bottom search bar style",
@@ -440,11 +456,17 @@ fun SettingsScreen(
             }
 
             // Universal Search Apps (Rapido, Google, Maps, YouTube, etc.)
-            item {
-                SettingsSectionHeader(icon = Icons.Rounded.Search, title = "Universal Search Apps")
-                Spacer(modifier = Modifier.height(8.dp))
+            section(icon = Icons.Rounded.Search, title = "Universal Search Apps") {
                 SettingsGroupCard {
-                    SearchEngine.universalSearchAppProviders.forEachIndexed { idx, provider ->
+                    if (installedSearchProviders.isEmpty()) {
+                        Text(
+                            text = "None of the supported search apps are installed on this device.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(16.dp),
+                        )
+                    }
+                    installedSearchProviders.forEachIndexed { idx, provider ->
                         if (idx > 0) HorizontalDivider()
                         val checked = provider.id in settings.enabledSearchApps
                         Row(
@@ -486,9 +508,7 @@ fun SettingsScreen(
             }
 
             // N Glance Feed Cards
-            item {
-                SettingsSectionHeader(icon = Icons.Rounded.Home, title = "N Glance Feed Cards")
-                Spacer(modifier = Modifier.height(8.dp))
+            section(icon = Icons.Rounded.Home, title = "N Glance Feed Cards") {
                 SettingsGroupCard {
                     SwitchRow(
                         title = "Weather card",
@@ -528,9 +548,7 @@ fun SettingsScreen(
             }
 
             // App Drawer Settings (Android 15 Pixel features)
-            item {
-                SettingsSectionHeader(icon = Icons.Rounded.Apps, title = "App Drawer")
-                Spacer(modifier = Modifier.height(8.dp))
+            section(icon = Icons.Rounded.Apps, title = "App Drawer") {
                 SettingsGroupCard {
                     SwitchRow(
                         title = "Show long app names",
@@ -577,9 +595,7 @@ fun SettingsScreen(
             }
 
             // Material 3 Look & Feel
-            item {
-                SettingsSectionHeader(icon = Icons.Rounded.Palette, title = "Material 3 Look & Feel")
-                Spacer(modifier = Modifier.height(8.dp))
+            section(icon = Icons.Rounded.Palette, title = "Material 3 Look & Feel") {
                 SettingsGroupCard {
                     EnumPickerRow(
                         title = "Theme",
@@ -673,9 +689,7 @@ fun SettingsScreen(
             }
 
             // Gestures
-            item {
-                SettingsSectionHeader(icon = Icons.Rounded.Gesture, title = "Gestures")
-                Spacer(modifier = Modifier.height(8.dp))
+            section(icon = Icons.Rounded.Gesture, title = "Gestures") {
                 SettingsGroupCard {
                     EnumPickerRow(
                         title = "Swipe down on Home",
@@ -702,9 +716,7 @@ fun SettingsScreen(
             }
 
             // Backup & Reset
-            item {
-                SettingsSectionHeader(icon = Icons.Rounded.Backup, title = "Backup & Reset")
-                Spacer(modifier = Modifier.height(8.dp))
+            section(icon = Icons.Rounded.Backup, title = "Backup & Reset") {
                 SettingsGroupCard {
                     ActionRow(
                         title = "Export backup",
@@ -730,9 +742,7 @@ fun SettingsScreen(
             }
 
             // About N Launcher
-            item {
-                SettingsSectionHeader(icon = Icons.Rounded.Info, title = "About")
-                Spacer(modifier = Modifier.height(8.dp))
+            section(icon = Icons.Rounded.Info, title = "About") {
                 Card(
                     shape = RoundedCornerShape(24.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
@@ -839,6 +849,52 @@ fun SettingsScreen(
                 TextButton(onClick = { showResetConfirm = false }) { Text("Cancel") }
             },
         )
+    }
+}
+
+@Composable
+private fun CollapsibleSection(
+    icon: ImageVector,
+    title: String,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    val rotation by animateFloatAsState(if (expanded) 180f else 0f, label = "sectionArrow")
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = if (expanded) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(20.dp))
+                .clickable(onClick = onToggle),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            ) {
+                Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                Spacer(modifier = Modifier.width(12.dp))
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f),
+                )
+                Icon(
+                    Icons.Rounded.KeyboardArrowDown,
+                    contentDescription = if (expanded) "Collapse" else "Expand",
+                    modifier = Modifier.rotate(rotation),
+                )
+            }
+        }
+        AnimatedVisibility(visible = expanded) {
+            Column {
+                Spacer(modifier = Modifier.height(8.dp))
+                content()
+            }
+        }
     }
 }
 

@@ -23,11 +23,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.CenterFocusStrong
-import androidx.compose.material.icons.rounded.Mic
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -35,13 +30,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -115,58 +114,138 @@ fun PixelGoogleSearchBar(
                 )
             }
 
-            // Distinct non-overlapping AI Search, Voice, and Google Lens action pills
+            // AI Mode, Voice and Google Lens — Google-style multicolor glyphs
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                SearchActionCircle(
-                    icon = Icons.Rounded.AutoAwesome,
-                    contentDescription = "Google AI Search",
-                    containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.72f),
-                    iconTint = MaterialTheme.colorScheme.onTertiaryContainer,
-                    onClick = onAiSearchClick,
-                )
-                SearchActionCircle(
-                    icon = Icons.Rounded.Mic,
-                    contentDescription = "Voice search",
-                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
-                    iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
-                    onClick = onVoiceClick,
-                )
-                SearchActionCircle(
-                    icon = Icons.Rounded.CenterFocusStrong,
-                    contentDescription = "Google Lens",
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.78f),
-                    iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
-                    onClick = onLensClick,
-                )
+                SearchActionButton(contentDescription = "Google AI Mode", onClick = onAiSearchClick) {
+                    GoogleAiSparkIcon(modifier = Modifier.size(28.dp))
+                }
+                SearchActionButton(contentDescription = "Voice search", onClick = onVoiceClick) {
+                    GoogleMicIcon(modifier = Modifier.size(28.dp))
+                }
+                SearchActionButton(contentDescription = "Google Lens", onClick = onLensClick) {
+                    GoogleLensIcon(modifier = Modifier.size(28.dp))
+                }
             }
         }
     }
 }
 
 @Composable
-private fun SearchActionCircle(
-    icon: ImageVector,
+private fun SearchActionButton(
     contentDescription: String,
-    containerColor: Color,
-    iconTint: Color,
     onClick: () -> Unit,
+    content: @Composable () -> Unit,
 ) {
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
-            .size(36.dp)
+            .size(44.dp)
             .clip(CircleShape)
-            .background(containerColor, CircleShape)
+            .semantics { this.contentDescription = contentDescription }
             .clickable(onClick = onClick),
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = contentDescription,
-            tint = iconTint,
-            modifier = Modifier.size(19.dp),
+        content()
+    }
+}
+
+private val GoogleBlue = Color(0xFF4285F4)
+private val GoogleRed = Color(0xFFEA4335)
+private val GoogleYellow = Color(0xFFFBBC05)
+private val GoogleGreen = Color(0xFF34A853)
+
+@Composable
+fun GoogleMicIcon(modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val capW = w * 0.34f
+        val capLeft = (w - capW) / 2f
+        val capTop = h * 0.08f
+        val capH = h * 0.52f
+        val corner = CornerRadius(capW / 2f, capW / 2f)
+        drawRoundRect(
+            brush = Brush.verticalGradient(
+                0f to GoogleBlue,
+                0.5f to GoogleRed,
+                1f to GoogleYellow,
+                startY = capTop,
+                endY = capTop + capH,
+            ),
+            topLeft = Offset(capLeft, capTop),
+            size = Size(capW, capH),
+            cornerRadius = corner,
+        )
+        val stroke = Stroke(width = w * 0.09f, cap = StrokeCap.Round)
+        drawArc(
+            color = GoogleGreen,
+            startAngle = 0f,
+            sweepAngle = 180f,
+            useCenter = false,
+            topLeft = Offset(w * 0.20f, h * 0.30f),
+            size = Size(w * 0.60f, h * 0.50f),
+            style = stroke,
+        )
+        drawLine(GoogleGreen, Offset(w / 2f, h * 0.80f), Offset(w / 2f, h * 0.93f), strokeWidth = w * 0.09f, cap = StrokeCap.Round)
+    }
+}
+
+@Composable
+fun GoogleLensIcon(modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val inset = w * 0.08f
+        val len = w * 0.26f
+        val sw = w * 0.10f
+        val stroke = Stroke(width = sw, cap = StrokeCap.Round)
+        val r = w * 0.16f
+        val arcSize = Size(r * 2, r * 2)
+        // Four rounded corner brackets in Google colors
+        drawArc(GoogleRed, 180f, 90f, false, Offset(inset, inset), arcSize, style = stroke)
+        drawArc(GoogleBlue, 270f, 90f, false, Offset(w - inset - arcSize.width, inset), arcSize, style = stroke)
+        drawArc(GoogleGreen, 0f, 90f, false, Offset(w - inset - arcSize.width, w - inset - arcSize.height), arcSize, style = stroke)
+        drawArc(GoogleYellow, 90f, 90f, false, Offset(inset, w - inset - arcSize.height), arcSize, style = stroke)
+        drawLine(GoogleRed, Offset(inset, inset + r), Offset(inset, inset + len), strokeWidth = sw, cap = StrokeCap.Round)
+        drawLine(GoogleRed, Offset(inset + r, inset), Offset(inset + len, inset), strokeWidth = sw, cap = StrokeCap.Round)
+        drawLine(GoogleBlue, Offset(w - inset, inset + r), Offset(w - inset, inset + len), strokeWidth = sw, cap = StrokeCap.Round)
+        drawLine(GoogleBlue, Offset(w - inset - r, inset), Offset(w - inset - len, inset), strokeWidth = sw, cap = StrokeCap.Round)
+        drawLine(GoogleGreen, Offset(w - inset, w - inset - r), Offset(w - inset, w - inset - len), strokeWidth = sw, cap = StrokeCap.Round)
+        drawLine(GoogleGreen, Offset(w - inset - r, w - inset), Offset(w - inset - len, w - inset), strokeWidth = sw, cap = StrokeCap.Round)
+        drawLine(GoogleYellow, Offset(inset, w - inset - r), Offset(inset, w - inset - len), strokeWidth = sw, cap = StrokeCap.Round)
+        drawLine(GoogleYellow, Offset(inset + r, w - inset), Offset(inset + len, w - inset), strokeWidth = sw, cap = StrokeCap.Round)
+        // Center lens ring
+        drawCircle(
+            brush = Brush.sweepGradient(listOf(GoogleBlue, GoogleGreen, GoogleYellow, GoogleRed, GoogleBlue)),
+            radius = w * 0.17f,
+            center = Offset(w / 2f, w / 2f),
+            style = Stroke(width = sw),
+        )
+    }
+}
+
+@Composable
+fun GoogleAiSparkIcon(modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val c = w / 2f
+        // Four-point sparkle
+        val big = Path().apply {
+            moveTo(c, w * 0.04f)
+            quadraticBezierTo(c + w * 0.04f, c - w * 0.04f, w * 0.96f, c)
+            quadraticBezierTo(c + w * 0.04f, c + w * 0.04f, c, w * 0.96f)
+            quadraticBezierTo(c - w * 0.04f, c + w * 0.04f, w * 0.04f, c)
+            quadraticBezierTo(c - w * 0.04f, c - w * 0.04f, c, w * 0.04f)
+            close()
+        }
+        drawPath(
+            path = big,
+            brush = Brush.linearGradient(
+                colors = listOf(GoogleBlue, Color(0xFF9B72CB), GoogleRed),
+                start = Offset(0f, 0f),
+                end = Offset(w, w),
+            ),
         )
     }
 }
@@ -271,12 +350,19 @@ object PixelSearchIntents {
     }
 
     fun launchGoogleAiSearch(context: Context) {
+        val googlePkg = "com.google.android.googlequicksearchbox"
+        // Target the Google app explicitly so AI Mode doesn't open in the browser
+        val aiInGoogleApp = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?udm=50")).apply {
+            setPackage(googlePkg)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        if (tryStart(context, aiInGoogleApp)) return
+
         val geminiIntent = context.packageManager.getLaunchIntentForPackage("com.google.android.apps.bard")?.apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         if (geminiIntent != null && tryStart(context, geminiIntent)) return
 
-        // Open Google AI Mode search directly
         val aiUrl = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?udm=50")).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }

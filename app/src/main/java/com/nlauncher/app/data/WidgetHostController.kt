@@ -34,8 +34,12 @@ class WidgetHostController(private val context: Context) {
                     pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
                 }.getOrDefault(pkg)
                 val widgetLabel = info.loadLabel(pm).orEmpty().ifBlank { appLabel }
-                val cellsX = ((info.minWidth + 30) / 70).coerceIn(1, 5)
-                val cellsY = ((info.minHeight + 30) / 70).coerceIn(1, 4)
+                val density = context.resources.displayMetrics.density
+                // AppWidgetProviderInfo sizes are reported in pixels, not dp
+                val minWidthDp = (info.minWidth / density).toInt()
+                val minHeightDp = (info.minHeight / density).toInt()
+                val cellsX = ((minWidthDp + 30) / 70).coerceIn(1, 5)
+                val cellsY = ((minHeightDp + 30) / 70).coerceIn(1, 4)
                 WidgetProviderItem(
                     packageName = pkg,
                     className = info.provider.className,
@@ -44,6 +48,8 @@ class WidgetHostController(private val context: Context) {
                     minCellsX = cellsX,
                     minCellsY = cellsY,
                     providerComponent = info.provider,
+                    minWidthDp = minWidthDp,
+                    minHeightDp = minHeightDp,
                 )
             }.sortedWith(compareBy<WidgetProviderItem> { it.appName.lowercase() }.thenBy { it.widgetLabel.lowercase() })
         }.getOrDefault(emptyList())

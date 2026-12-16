@@ -41,6 +41,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddCircleOutline
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
@@ -76,6 +77,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalContext
@@ -104,6 +106,7 @@ import com.nlauncher.app.ui.components.GoogleGLogo
 import com.nlauncher.app.ui.components.PixelGoogleSearchBar
 import com.nlauncher.app.ui.components.PixelSearchIntents
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 
@@ -127,6 +130,7 @@ fun HomeScreen(
     onMoveHomeItem: (String, Int, Int, Int) -> Unit,
     onResizeWidget: (String, Int, Int) -> Unit,
     onRemoveHomeItem: (String) -> Unit,
+    onDeletePage: (Int) -> Unit,
     onToggleLockLayout: () -> Unit,
     onOpenAppDrawer: () -> Unit,
     onOpenUniversalSearch: () -> Unit,
@@ -183,6 +187,7 @@ fun HomeScreen(
     var showHomeMenu by remember { mutableStateOf(false) }
     var showSearchBarMenu by remember { mutableStateOf(false) }
     var bannerDismissed by remember { mutableStateOf(false) }
+    var pageToDelete by remember { mutableStateOf<Int?>(null) }
     var activeWidgetMenu by remember { mutableStateOf<HomeItem.Widget?>(null) }
 
     // Active finger-drag state
@@ -444,8 +449,9 @@ fun HomeScreen(
                                     val hDp = cellHeight * widget.spanY
                                     val xDp = colWidth * widget.col
                                     val yDp = cellHeight * (widget.row - startRow).coerceAtLeast(0)
-                                    val widthInt = wDp.value.roundToInt().coerceAtLeast(60)
-                                    val heightInt = hDp.value.roundToInt().coerceAtLeast(60)
+                                    // Widget content area = cell span minus the 4dp padding on each side
+                                    val widthInt = (wDp.value - 8f).roundToInt().coerceAtLeast(40)
+                                    val heightInt = (hDp.value - 8f).roundToInt().coerceAtLeast(40)
 
                                     Surface(
                                         shape = RoundedCornerShape(20.dp),
@@ -454,16 +460,35 @@ fun HomeScreen(
                                             .offset(x = xDp, y = yDp)
                                             .size(width = wDp, height = hDp)
                                             .padding(4.dp)
-                                            .combinedClickable(
-                                                onClick = {},
-                                                onLongClick = {
-                                                    if (!settings.lockHomeLayout) {
-                                                        activeWidgetMenu = widget
-                                                    } else {
-                                                        Toast.makeText(context, "Home layout is locked", Toast.LENGTH_SHORT).show()
+                                            .clip(RoundedCornerShape(20.dp))
+                                            // Observe long-press in the Initial pass so the widget view cannot swallow it
+                                            .pointerInput(widget.id) {
+                                                awaitEachGesture {
+                                                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                                                    val pressed = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                                                        while (true) {
+                                                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                                                            val change = event.changes.firstOrNull { it.id == down.id } ?: return@withTimeoutOrNull false
+                                                            if (!change.pressed) return@withTimeoutOrNull false
+                                                            val moved = hypot(
+                                                                (change.position.x - down.position.x).toDouble(),
+                                                                (change.position.y - down.position.y).toDouble(),
+                                                            )
+                                                            if (moved > viewConfiguration.touchSlop) return@withTimeoutOrNull false
+                                                        }
                                                     }
-                                                },
-                                            ),
+                                                    if (pressed == null) {
+                                                        if (settings.lockHomeLayout) {
+                                                            Toast.makeText(context, "Home layout is locked", Toast.LENGTH_SHORT).show()
+                                                        } else {
+                                                            if (settings.hapticFeedback) {
+                                                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                            }
+                                                            activeWidgetMenu = widget
+                                                        }
+                                                    }
+                                                }
+                                            },
                                     ) {
                                         AndroidView(
                                             factory = { ctx ->
@@ -507,6 +532,8 @@ fun HomeScreen(
                                             .pointerInput(item.id, item.row, item.col, workspacePage) {
                                                 awaitEachGesture {
                                                     val down = awaitFirstDown(requireUnconsumed = false)
+                                                    // Prevent the page-level long-press (Home menu) from also firing
+                                                    down.consume()
                                                     val longPress = awaitLongPressOrCancellation(down.id)
                                                     if (longPress == null) {
                                                         val change = currentEvent.changes.firstOrNull { it.id == down.id }
@@ -841,6 +868,24 @@ fun HomeScreen(
         )
     }
 
+    pageToDelete?.let { page ->
+        AlertDialog(
+            onDismissRequest = { pageToDelete = null },
+            title = { Text("Delete page ${page + 1}?") },
+            text = { Text("All icons, folders and widgets on this page will be removed.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    pageToDelete = null
+                    onDeletePage(page)
+                    extraEmptyPages = (maxHomePage - 1).coerceAtLeast(0)
+                }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pageToDelete = null }) { Text("Cancel") }
+            },
+        )
+    }
+
     if (showSearchBarMenu) {
         ModalBottomSheet(
             onDismissRequest = { showSearchBarMenu = false },
@@ -928,6 +973,19 @@ fun HomeScreen(
                         showHomeMenu = false
                         extraEmptyPages = maxHomePage + 1
                         scope.launch { pagerState.animateScrollToPage(feedOffset + extraEmptyPages) }
+                    },
+                )
+                HomeMenuRow(
+                    icon = Icons.Rounded.DeleteOutline,
+                    title = "Delete this page",
+                    subtitle = "Remove page ${currentWorkspacePage + 1} and its icons & widgets",
+                    onClick = {
+                        showHomeMenu = false
+                        if (settings.lockHomeLayout) {
+                            Toast.makeText(context, "Home layout is locked", Toast.LENGTH_SHORT).show()
+                        } else {
+                            pageToDelete = currentWorkspacePage
+                        }
                     },
                 )
                 HomeMenuRow(

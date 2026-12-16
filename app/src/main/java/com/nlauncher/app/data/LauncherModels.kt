@@ -223,6 +223,8 @@ data class WidgetProviderItem(
     val minCellsX: Int,
     val minCellsY: Int,
     val providerComponent: ComponentName,
+    val minWidthDp: Int = 0,
+    val minHeightDp: Int = 0,
 )
 
 data class LauncherBackup(

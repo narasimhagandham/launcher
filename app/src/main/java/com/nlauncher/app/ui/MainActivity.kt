@@ -240,6 +240,7 @@ class MainActivity : FragmentActivity() {
                         onMoveHomeItem = vm::moveHomeItem,
                         onResizeWidget = vm::resizeWidget,
                         onRemoveHomeItem = vm::removeHomeItem,
+                        onDeletePage = vm::deleteHomePage,
                         onToggleLockLayout = {
                             vm.updateSettings { it.copy(lockHomeLayout = !it.lockHomeLayout) }
                         },

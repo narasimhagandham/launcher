@@ -144,8 +144,7 @@ fun UniversalSearchOverlay(
     val whatsappInstalled = remember(installedPackages) { "com.whatsapp" in installedPackages }
     val activeProviders = remember(settings.enabledSearchApps, installedPackages) {
         SearchEngine.universalSearchAppProviders.filter { provider ->
-            provider.id in settings.enabledSearchApps &&
-                (provider.urlTemplate != null || provider.packageName in installedPackages)
+            provider.id in settings.enabledSearchApps && provider.packageName in installedPackages
         }
     }
     val notificationMatches = remember(badges, query, apps) {
@@ -751,7 +750,17 @@ private fun launchAppSearch(
         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
         cm?.setPrimaryClip(ClipData.newPlainText("search", rawQuery.trim()))
     }
-    val launchIntent = context.packageManager.getLaunchIntentForPackage(provider.packageName)?.apply {
+    val pm = context.packageManager
+    val launchIntent = (
+        pm.getLaunchIntentForPackage(provider.packageName)
+            ?: pm.queryIntentActivities(
+                Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(provider.packageName),
+                0,
+            ).firstOrNull()?.activityInfo?.let { ai ->
+                Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                    .setClassName(ai.packageName, ai.name)
+            }
+        )?.apply {
         putExtra(Intent.EXTRA_TEXT, rawQuery.trim())
         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }

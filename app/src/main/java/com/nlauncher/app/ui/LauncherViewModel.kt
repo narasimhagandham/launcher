@@ -108,9 +108,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             apps.collect { loaded ->
                 if (loaded.isNotEmpty() && !prefsRepo.hasInitializedDefaultLayout) {
                     val defaultDock = appRepo.suggestDefaultDock(loaded, prefsRepo.settings.value.dockCount)
-                    val defaultHome = appRepo.suggestDefaultHomeApps(loaded, defaultDock)
                     prefsRepo.setDockItems(defaultDock)
-                    prefsRepo.setHomeItems(defaultHome)
+                    prefsRepo.setHomeItems(emptyList())
                     prefsRepo.markInitialized()
                 }
             }
@@ -180,6 +179,25 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             widgetHost.deleteWidgetId(target.appWidgetId)
         }
         prefsRepo.setHomeItems(homeItems.value.filterNot { it.id == id })
+    }
+
+    fun deleteHomePage(page: Int) {
+        val items = homeItems.value
+        items.filter { it.page == page && it is HomeItem.Widget }
+            .forEach { widgetHost.deleteWidgetId((it as HomeItem.Widget).appWidgetId) }
+        prefsRepo.setHomeItems(
+            items.filter { it.page != page }.map { item ->
+                if (item.page <= page) {
+                    item
+                } else {
+                    when (item) {
+                        is HomeItem.App -> item.copy(page = item.page - 1)
+                        is HomeItem.Folder -> item.copy(page = item.page - 1)
+                        is HomeItem.Widget -> item.copy(page = item.page - 1)
+                    }
+                }
+            },
+        )
     }
 
     fun moveHomeItem(id: String, targetPage: Int, targetRow: Int, targetCol: Int) {
@@ -278,8 +296,24 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun addWidgetToHome(appWidgetId: Int, provider: WidgetProviderItem, preferredPage: Int) {
         val s = settings.value
-        val spanX = provider.minCellsX.coerceIn(1, s.gridColumns)
-        val spanY = provider.minCellsY.coerceIn(1, (s.gridRows - 1).coerceAtLeast(1))
+        val dm = getApplication<Application>().resources.displayMetrics
+        val screenWidthDp = dm.widthPixels / dm.density
+        val screenHeightDp = dm.heightPixels / dm.density
+        val cellWidthDp = ((screenWidthDp - 28f) / s.gridColumns).coerceAtLeast(40f)
+        val visibleRows = (s.gridRows - if (s.atAGlanceEnabled) 1 else 0).coerceAtLeast(3)
+        // Reserve room for status bar, At a Glance, dock and search bar
+        val cellHeightDp = ((screenHeightDp - 320f) / visibleRows).coerceAtLeast(72f)
+        val maxSpanY = (s.gridRows - if (s.atAGlanceEnabled) 1 else 0).coerceAtLeast(1)
+        val spanX = if (provider.minWidthDp > 0) {
+            kotlin.math.ceil(provider.minWidthDp / cellWidthDp).toInt().coerceIn(1, s.gridColumns)
+        } else {
+            provider.minCellsX.coerceIn(1, s.gridColumns)
+        }
+        val spanY = if (provider.minHeightDp > 0) {
+            kotlin.math.ceil(provider.minHeightDp / cellHeightDp).toInt().coerceIn(1, maxSpanY)
+        } else {
+            provider.minCellsY.coerceIn(1, maxSpanY)
+        }
         val current = homeItems.value.toMutableList()
         val (page, row, col) = findFirstOpenSpan(
             items = current,
@@ -348,9 +382,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         val loaded = apps.value
         if (loaded.isNotEmpty()) {
             val defaultDock = appRepo.suggestDefaultDock(loaded, settings.value.dockCount)
-            val defaultHome = appRepo.suggestDefaultHomeApps(loaded, defaultDock)
             prefsRepo.setDockItems(defaultDock)
-            prefsRepo.setHomeItems(defaultHome)
+            prefsRepo.setHomeItems(emptyList())
             prefsRepo.markInitialized()
         }
     }
