@@ -30,6 +30,12 @@ enum class SearchBarAction(val label: String) {
     GOOGLE_APP("Google App Search"),
 }
 
+enum class ConnectedAppAction(val label: String) {
+    CHAT("Chat"),
+    CALL("Call"),
+    VIDEO("Video"),
+}
+
 enum class BottomSearchBarMode(val label: String) {
     MATERIAL_PIXEL("Material 3 Pixel Bar"),
     GOOGLE_NATIVE_WIDGET("Google Native Widget"),
@@ -78,6 +84,7 @@ data class LauncherSettings(
     val bottomSearchBarMode: BottomSearchBarMode = BottomSearchBarMode.MATERIAL_PIXEL,
     val bottomSearchWidgetId: Int = -1,
     val searchBarAction: SearchBarAction = SearchBarAction.UNIVERSAL_SEARCH,
+    val connectedAppAction: ConnectedAppAction = ConnectedAppAction.CHAT,
     val enabledSearchApps: Set<String> = DEFAULT_ENABLED_SEARCH_APPS,
     val atAGlanceEnabled: Boolean = true,
     val atAGlanceWeather: Boolean = true,

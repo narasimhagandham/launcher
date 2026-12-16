@@ -15,7 +15,47 @@ data class ContactMatch(
     val id: Long,
     val name: String,
     val phoneNumber: String,
+    val apps: List<ConnectedApp> = emptyList(),
 )
+
+enum class ConnectedAppType(
+    val label: String,
+    val packageName: String,
+    val mimeTypes: Map<ConnectedAppAction, String>,
+) {
+    WHATSAPP(
+        "WhatsApp",
+        "com.whatsapp",
+        mapOf(
+            ConnectedAppAction.CHAT to "vnd.android.cursor.item/vnd.com.whatsapp.profile",
+            ConnectedAppAction.CALL to "vnd.android.cursor.item/vnd.com.whatsapp.voip.call",
+            ConnectedAppAction.VIDEO to "vnd.android.cursor.item/vnd.com.whatsapp.video.call",
+        ),
+    ),
+    TELEGRAM(
+        "Telegram",
+        "org.telegram.messenger",
+        mapOf(
+            ConnectedAppAction.CHAT to "vnd.android.cursor.item/vnd.org.telegram.messenger.android.profile",
+            ConnectedAppAction.CALL to "vnd.android.cursor.item/vnd.org.telegram.messenger.android.call",
+        ),
+    ),
+    MEET(
+        "Meet",
+        "com.google.android.apps.tachyon",
+        mapOf(ConnectedAppAction.VIDEO to "vnd.android.cursor.item/vnd.com.google.android.apps.tachyon.phone"),
+    ),
+}
+
+// A contact's account in another app; rows maps each supported action to its ContactsContract data row id.
+data class ConnectedApp(val type: ConnectedAppType, val rows: Map<ConnectedAppAction, Long>) {
+    val actions: List<ConnectedAppAction>
+        get() = if (rows.isEmpty()) listOf(ConnectedAppAction.CHAT) else ConnectedAppAction.entries.filter { it in rows }
+
+    // Falls back to the app's closest supported action when the preferred one is unavailable.
+    fun resolve(preferred: ConnectedAppAction): ConnectedAppAction =
+        if (rows.isEmpty() || preferred in rows) preferred else actions.first()
+}
 
 data class MessageMatch(
     val id: Long,
@@ -70,7 +110,53 @@ class ContactSearchRepository(private val context: Context) {
                 }
             }
         }
-        results
+        val appsByContact = loadConnectedApps(results.map { it.id })
+        val whatsappInstalled = isPackageInstalled(ConnectedAppType.WHATSAPP.packageName)
+        results.map { contact ->
+            val apps = appsByContact[contact.id].orEmpty().toMutableList()
+            // wa.me fallback so WhatsApp chat still works when contacts aren't synced with it
+            if (whatsappInstalled && apps.none { it.type == ConnectedAppType.WHATSAPP }) {
+                apps.add(0, ConnectedApp(ConnectedAppType.WHATSAPP, emptyMap()))
+            }
+            contact.copy(apps = apps)
+        }
+    }
+
+    private fun isPackageInstalled(pkg: String): Boolean =
+        runCatching { context.packageManager.getPackageInfo(pkg, 0); true }.getOrDefault(false)
+
+    private fun loadConnectedApps(contactIds: List<Long>): Map<Long, List<ConnectedApp>> {
+        if (contactIds.isEmpty()) return emptyMap()
+        val mimeToKey = ConnectedAppType.values().flatMap { t ->
+            t.mimeTypes.map { (action, mime) -> mime to (t to action) }
+        }.toMap()
+        val mimePlaceholders = mimeToKey.keys.joinToString(",") { "?" }
+        val idPlaceholders = contactIds.joinToString(",") { "?" }
+        val selection = "${ContactsContract.Data.MIMETYPE} IN ($mimePlaceholders) AND " +
+            "${ContactsContract.Data.CONTACT_ID} IN ($idPlaceholders)"
+        val args = (mimeToKey.keys + contactIds.map { it.toString() }).toTypedArray()
+        val rows = mutableMapOf<Pair<Long, ConnectedAppType>, MutableMap<ConnectedAppAction, Long>>()
+        runCatching {
+            context.contentResolver.query(
+                ContactsContract.Data.CONTENT_URI,
+                arrayOf(
+                    ContactsContract.Data._ID,
+                    ContactsContract.Data.CONTACT_ID,
+                    ContactsContract.Data.MIMETYPE,
+                ),
+                selection,
+                args,
+                null,
+            )?.use { c ->
+                while (c.moveToNext()) {
+                    val (type, action) = mimeToKey[c.getString(2)] ?: continue
+                    rows.getOrPut(c.getLong(1) to type) { mutableMapOf() }.putIfAbsent(action, c.getLong(0))
+                }
+            }
+        }
+        return rows.entries
+            .groupBy({ it.key.first }, { ConnectedApp(it.key.second, it.value) })
+            .mapValues { (_, apps) -> apps.sortedBy { it.type.ordinal } }
     }
 
     suspend fun searchMessages(query: String, limit: Int = 5): List<MessageMatch> = withContext(Dispatchers.IO) {
@@ -169,6 +255,23 @@ class ContactSearchRepository(private val context: Context) {
         fun sendSms(context: Context, address: String) {
             runCatching {
                 val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:${Uri.encode(address)}")).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(intent)
+            }
+        }
+
+        fun openConnectedApp(context: Context, app: ConnectedApp, preferred: ConnectedAppAction, phone: String) {
+            val action = app.resolve(preferred)
+            val rowId = app.rows[action]
+            if (rowId == null) {
+                if (app.type == ConnectedAppType.WHATSAPP) openWhatsAppChat(context, phone)
+                return
+            }
+            runCatching {
+                val uri = Uri.withAppendedPath(ContactsContract.Data.CONTENT_URI, rowId.toString())
+                val intent = Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(uri, app.type.mimeTypes.getValue(action))
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
                 context.startActivity(intent)

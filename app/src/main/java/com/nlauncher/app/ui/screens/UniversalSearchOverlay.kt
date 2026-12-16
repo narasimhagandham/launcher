@@ -11,6 +11,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -41,7 +46,9 @@ import androidx.compose.material.icons.rounded.Message
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material.icons.rounded.Sms
+import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -74,6 +81,9 @@ import androidx.compose.ui.unit.dp
 import com.nlauncher.app.data.AppEntry
 import com.nlauncher.app.data.AppIconAssets
 import com.nlauncher.app.data.ContactMatch
+import com.nlauncher.app.data.ConnectedApp
+import com.nlauncher.app.data.ConnectedAppAction
+import com.nlauncher.app.data.ConnectedAppType
 import com.nlauncher.app.data.ContactSearchRepository
 import com.nlauncher.app.data.LauncherSettings
 import com.nlauncher.app.data.MessageMatch
@@ -464,10 +474,8 @@ fun UniversalSearchOverlay(
                                     placeCall(contact.phoneNumber)
                                 },
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                            ) {
+                            Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
                                 Box(
                                     contentAlignment = Alignment.Center,
                                     modifier = Modifier
@@ -496,6 +504,12 @@ fun UniversalSearchOverlay(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
+                            }
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
                                 IconButton(
                                     onClick = {
                                         placeCall(contact.phoneNumber)
@@ -519,20 +533,17 @@ fun UniversalSearchOverlay(
                                         tint = MaterialTheme.colorScheme.secondary,
                                     )
                                 }
-                                if (whatsappInstalled) {
-                                    IconButton(
-                                        onClick = {
-                                            ContactSearchRepository.openWhatsAppChat(context, contact.phoneNumber)
+                                contact.apps.forEach { app ->
+                                    ConnectedAppButton(
+                                        app = app,
+                                        defaultAction = settings.connectedAppAction,
+                                        onOpen = { action ->
+                                            ContactSearchRepository.openConnectedApp(context, app, action, contact.phoneNumber)
                                             onClose()
                                         },
-                                    ) {
-                                        Icon(
-                                            Icons.Rounded.Sms,
-                                            contentDescription = "WhatsApp",
-                                            tint = Color(0xFF25D366),
-                                        )
-                                    }
+                                    )
                                 }
+                            }
                             }
                         }
                     }
@@ -732,6 +743,46 @@ fun UniversalSearchOverlay(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ConnectedAppButton(
+    app: ConnectedApp,
+    defaultAction: ConnectedAppAction,
+    onOpen: (ConnectedAppAction) -> Unit,
+) {
+    var menuOpen by remember { mutableStateOf(false) }
+    val (icon, tint) = when (app.type) {
+        ConnectedAppType.WHATSAPP -> Icons.Rounded.Sms to Color(0xFF25D366)
+        ConnectedAppType.TELEGRAM -> Icons.Rounded.Send to Color(0xFF229ED9)
+        ConnectedAppType.MEET -> Icons.Rounded.Videocam to Color(0xFF00897B)
+    }
+    Box {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(48.dp)
+                .combinedClickable(
+                    onClick = { onOpen(app.resolve(defaultAction)) },
+                    onLongClick = { menuOpen = true },
+                    onLongClickLabel = "More actions",
+                ),
+        ) {
+            Icon(icon, contentDescription = app.type.label, tint = tint)
+        }
+        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+            app.actions.forEach { action ->
+                DropdownMenuItem(
+                    text = { Text("${app.type.label} ${action.label.lowercase()}") },
+                    onClick = {
+                        menuOpen = false
+                        onOpen(action)
+                    },
+                )
             }
         }
     }

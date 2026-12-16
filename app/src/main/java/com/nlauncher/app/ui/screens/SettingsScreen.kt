@@ -91,6 +91,7 @@ import com.nlauncher.app.data.BottomSearchBarMode
 import com.nlauncher.app.data.DrawerLayoutMode
 import com.nlauncher.app.data.IconShape
 import com.nlauncher.app.data.LauncherSettings
+import com.nlauncher.app.data.ConnectedAppAction
 import com.nlauncher.app.data.SearchBarAction
 import com.nlauncher.app.data.SearchEngine
 import com.nlauncher.app.data.SwipeDownAction
@@ -377,6 +378,14 @@ fun SettingsScreen(
                         values = SearchBarAction.entries,
                         labelOf = { it.label },
                         onSelect = { act -> onUpdateSettings { it.copy(searchBarAction = act) } },
+                    )
+                    HorizontalDivider()
+                    EnumPickerRow(
+                        title = "Connected apps default action",
+                        selected = settings.connectedAppAction,
+                        values = ConnectedAppAction.entries,
+                        labelOf = { it.label },
+                        onSelect = { act -> onUpdateSettings { it.copy(connectedAppAction = act) } },
                     )
                     HorizontalDivider()
                     SwitchRow(

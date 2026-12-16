@@ -49,6 +49,7 @@ object SettingsBackup {
         put("bottomSearchBarMode", s.bottomSearchBarMode.name)
         put("bottomSearchWidgetId", s.bottomSearchWidgetId)
         put("searchBarAction", s.searchBarAction.name)
+        put("connectedAppAction", s.connectedAppAction.name)
         put("enabledSearchApps", JSONArray(s.enabledSearchApps.sorted()))
         put("atAGlanceEnabled", s.atAGlanceEnabled)
         put("atAGlanceWeather", s.atAGlanceWeather)
@@ -119,6 +120,7 @@ object SettingsBackup {
             ),
             bottomSearchWidgetId = obj.optInt("bottomSearchWidgetId", defaults.bottomSearchWidgetId),
             searchBarAction = enumOrDefault(obj.optString("searchBarAction"), defaults.searchBarAction),
+            connectedAppAction = enumOrDefault(obj.optString("connectedAppAction"), defaults.connectedAppAction),
             enabledSearchApps = enabledSearchApps,
             atAGlanceEnabled = obj.optBoolean("atAGlanceEnabled", defaults.atAGlanceEnabled),
             atAGlanceWeather = obj.optBoolean("atAGlanceWeather", defaults.atAGlanceWeather),
