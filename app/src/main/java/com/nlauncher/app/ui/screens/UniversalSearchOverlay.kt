@@ -67,10 +67,12 @@ import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -83,6 +85,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -766,79 +769,102 @@ private fun FavoritesReorderColumn(
     onRunAction: (ContactMatch, ConnectedAppAction, ConnectedApp?) -> Unit,
     onLinkApp: (String, ConnectedAppAction, ConnectedAppType?) -> Unit,
 ) {
-    var localList by remember(contacts) { mutableStateOf(contacts) }
+    val density = LocalDensity.current
+    val spacingPx = remember(density) { with(density) { 10.dp.toPx() } }
+
+    var localList by remember { mutableStateOf(contacts) }
     var draggingKey by remember { mutableStateOf<String?>(null) }
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
     var itemHeightPx by remember { mutableIntStateOf(1) }
+
+    LaunchedEffect(contacts, draggingKey) {
+        if (draggingKey == null) {
+            localList = contacts
+        }
+    }
+
+    val currentListState by rememberUpdatedState(localList)
+    val currentOnReorder by rememberUpdatedState(onReorder)
 
     Column(
         verticalArrangement = Arrangement.spacedBy(10.dp),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        localList.forEachIndexed { index, contact ->
-            val key = "${contact.id}_${contact.phoneNumber}"
-            val isDragging = draggingKey == key
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .zIndex(if (isDragging) 10f else 0f)
-                    .onSizeChanged { sz ->
-                        if (sz.height > 0) itemHeightPx = sz.height
-                    }
-                    .graphicsLayer {
-                        if (isDragging) {
-                            translationY = dragOffsetY
-                            scaleX = 1.02f
-                            scaleY = 1.02f
+        localList.forEach { contact ->
+            val contactKey = ContactSearchRepository.normalizePhone(contact.phoneNumber)
+                .ifBlank { "${contact.id}_${contact.phoneNumber}" }
+            key(contactKey) {
+                val isDragging = draggingKey == contactKey
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .zIndex(if (isDragging) 10f else 0f)
+                        .onSizeChanged { sz ->
+                            if (sz.height > 0) itemHeightPx = sz.height
                         }
-                    },
-            ) {
-                ContactActionCard(
-                    contact = contact,
-                    settings = settings,
-                    showDragHandle = true,
-                    dragHandleModifier = Modifier.pointerInput(key, localList.size) {
-                        detectVerticalDragGestures(
-                            onDragStart = {
-                                draggingKey = key
-                                dragOffsetY = 0f
+                        .graphicsLayer {
+                            if (isDragging) {
+                                translationY = dragOffsetY
+                                scaleX = 1.03f
+                                scaleY = 1.03f
+                            }
+                        },
+                ) {
+                    ContactActionCard(
+                        contact = contact,
+                        settings = settings,
+                        showDragHandle = true,
+                        isDragging = isDragging,
+                        dragHandleModifier = Modifier
+                            .size(44.dp)
+                            .pointerInput(contactKey) {
+                                detectVerticalDragGestures(
+                                    onDragStart = {
+                                        draggingKey = contactKey
+                                        dragOffsetY = 0f
+                                    },
+                                    onVerticalDrag = { change, dragAmount ->
+                                        change.consume()
+                                        dragOffsetY += dragAmount
+                                        val list = currentListState
+                                        val curIdx = list.indexOfFirst {
+                                            ContactSearchRepository.normalizePhone(it.phoneNumber)
+                                                .ifBlank { "${it.id}_${it.phoneNumber}" } == contactKey
+                                        }
+                                        val step = itemHeightPx.toFloat() + spacingPx
+                                        if (curIdx >= 0 && step > 1f) {
+                                            if (dragOffsetY > step * 0.5f && curIdx < list.lastIndex) {
+                                                val mutable = list.toMutableList()
+                                                val moved = mutable.removeAt(curIdx)
+                                                mutable.add(curIdx + 1, moved)
+                                                localList = mutable
+                                                dragOffsetY -= step
+                                            } else if (dragOffsetY < -step * 0.5f && curIdx > 0) {
+                                                val mutable = list.toMutableList()
+                                                val moved = mutable.removeAt(curIdx)
+                                                mutable.add(curIdx - 1, moved)
+                                                localList = mutable
+                                                dragOffsetY += step
+                                            }
+                                        }
+                                    },
+                                    onDragEnd = {
+                                        draggingKey = null
+                                        dragOffsetY = 0f
+                                        currentOnReorder(currentListState)
+                                    },
+                                    onDragCancel = {
+                                        draggingKey = null
+                                        dragOffsetY = 0f
+                                        currentOnReorder(currentListState)
+                                    },
+                                )
                             },
-                            onVerticalDrag = { change, dragAmount ->
-                                change.consume()
-                                dragOffsetY += dragAmount
-                                val curIdx = localList.indexOfFirst { "${it.id}_${it.phoneNumber}" == key }
-                                if (curIdx >= 0 && itemHeightPx > 0) {
-                                    val step = itemHeightPx.toFloat()
-                                    if (dragOffsetY > step * 0.6f && curIdx < localList.lastIndex) {
-                                        val mutable = localList.toMutableList()
-                                        val moved = mutable.removeAt(curIdx)
-                                        mutable.add(curIdx + 1, moved)
-                                        localList = mutable
-                                        dragOffsetY -= step
-                                    } else if (dragOffsetY < -step * 0.6f && curIdx > 0) {
-                                        val mutable = localList.toMutableList()
-                                        val moved = mutable.removeAt(curIdx)
-                                        mutable.add(curIdx - 1, moved)
-                                        localList = mutable
-                                        dragOffsetY += step
-                                    }
-                                }
-                            },
-                            onDragEnd = {
-                                draggingKey = null
-                                dragOffsetY = 0f
-                                onReorder(localList)
-                            },
-                            onDragCancel = {
-                                draggingKey = null
-                                dragOffsetY = 0f
-                            },
-                        )
-                    },
-                    onTapContact = { onTapContact(contact) },
-                    onRunAction = { action, linked -> onRunAction(contact, action, linked) },
-                    onLinkApp = { action, type -> onLinkApp(contact.phoneNumber, action, type) },
-                )
+                        onTapContact = { onTapContact(contact) },
+                        onRunAction = { action, linked -> onRunAction(contact, action, linked) },
+                        onLinkApp = { action, type -> onLinkApp(contact.phoneNumber, action, type) },
+                    )
+                }
             }
         }
     }
@@ -849,6 +875,7 @@ private fun ContactActionCard(
     contact: ContactMatch,
     settings: LauncherSettings,
     showDragHandle: Boolean,
+    isDragging: Boolean = false,
     dragHandleModifier: Modifier = Modifier,
     onTapContact: () -> Unit,
     onRunAction: (ConnectedAppAction, ConnectedApp?) -> Unit,
@@ -856,7 +883,8 @@ private fun ContactActionCard(
 ) {
     Surface(
         shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        color = if (isDragging) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.surfaceContainer,
+        shadowElevation = if (isDragging) 8.dp else 0.dp,
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
@@ -893,14 +921,17 @@ private fun ContactActionCard(
                     )
                 }
                 if (showDragHandle) {
-                    Icon(
-                        imageVector = Icons.Rounded.DragHandle,
-                        contentDescription = "Reorder favorite",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = dragHandleModifier
-                            .padding(start = 8.dp)
-                            .size(24.dp),
-                    )
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = dragHandleModifier.clip(CircleShape),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.DragHandle,
+                            contentDescription = "Reorder favorite",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(24.dp),
+                        )
+                    }
                 }
             }
 
