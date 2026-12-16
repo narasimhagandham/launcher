@@ -164,7 +164,7 @@ fun AppIconTile(
                                     .widthIn(min = 22.dp)
                                     .height(22.dp)
                                     .background(
-                                        color = Color(0xFFE53935),
+                                        color = Color(0xFF1A73E8),
                                         shape = CircleShape,
                                     )
                                     .border(
@@ -189,7 +189,7 @@ fun AppIconTile(
                                 modifier = Modifier
                                     .size(15.dp)
                                     .background(
-                                        color = Color(0xFFE53935),
+                                        color = Color(0xFF1A73E8),
                                         shape = CircleShape,
                                     )
                                     .border(

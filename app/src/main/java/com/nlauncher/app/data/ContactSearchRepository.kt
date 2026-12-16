@@ -50,7 +50,10 @@ enum class ConnectedAppType(
 // A contact's account in another app; rows maps each supported action to its ContactsContract data row id.
 data class ConnectedApp(val type: ConnectedAppType, val rows: Map<ConnectedAppAction, Long>) {
     val actions: List<ConnectedAppAction>
-        get() = if (rows.isEmpty()) listOf(ConnectedAppAction.CHAT) else ConnectedAppAction.entries.filter { it in rows }
+        get() = when {
+            rows.isNotEmpty() -> ConnectedAppAction.entries.filter { it in rows }
+            else -> listOf(type.mimeTypes.keys.first())
+        }
 
     // Falls back to the app's closest supported action when the preferred one is unavailable.
     fun resolve(preferred: ConnectedAppAction): ConnectedAppAction =
@@ -79,7 +82,27 @@ class ContactSearchRepository(private val context: Context) {
     suspend fun searchContacts(query: String, limit: Int = 6): List<ContactMatch> = withContext(Dispatchers.IO) {
         val q = query.trim()
         if (q.length < 2 || !hasContactsPermission()) return@withContext emptyList()
+        val likeArg = "%$q%"
+        queryContacts(
+            selection = "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME_PRIMARY} LIKE ? OR ${ContactsContract.CommonDataKinds.Phone.NUMBER} LIKE ?",
+            args = arrayOf(likeArg, likeArg),
+            sortOrder = "${ContactsContract.CommonDataKinds.Phone.TIMES_CONTACTED} DESC, ${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME_PRIMARY} ASC",
+            limit = limit,
+        )
+    }
 
+    // Starred contacts first, then the most frequently contacted ones.
+    suspend fun frequentContacts(limit: Int = 5): List<ContactMatch> = withContext(Dispatchers.IO) {
+        if (!hasContactsPermission()) return@withContext emptyList()
+        queryContacts(
+            selection = "${ContactsContract.CommonDataKinds.Phone.STARRED} = 1 OR ${ContactsContract.CommonDataKinds.Phone.TIMES_CONTACTED} > 0",
+            args = null,
+            sortOrder = "${ContactsContract.CommonDataKinds.Phone.STARRED} DESC, ${ContactsContract.CommonDataKinds.Phone.TIMES_CONTACTED} DESC, ${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME_PRIMARY} ASC",
+            limit = limit,
+        )
+    }
+
+    private fun queryContacts(selection: String, args: Array<String>?, sortOrder: String, limit: Int): List<ContactMatch> {
         val results = mutableListOf<ContactMatch>()
         val seenNumbers = mutableSetOf<String>()
         val projection = arrayOf(
@@ -87,16 +110,13 @@ class ContactSearchRepository(private val context: Context) {
             ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME_PRIMARY,
             ContactsContract.CommonDataKinds.Phone.NUMBER,
         )
-        val selection = "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME_PRIMARY} LIKE ? OR ${ContactsContract.CommonDataKinds.Phone.NUMBER} LIKE ?"
-        val likeArg = "%$q%"
-        val sortOrder = "${ContactsContract.CommonDataKinds.Phone.TIMES_CONTACTED} DESC, ${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME_PRIMARY} ASC"
 
         runCatching {
             context.contentResolver.query(
                 ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
                 projection,
                 selection,
-                arrayOf(likeArg, likeArg),
+                args,
                 sortOrder,
             )?.use { cursor ->
                 while (cursor.moveToNext() && results.size < limit) {
@@ -111,14 +131,12 @@ class ContactSearchRepository(private val context: Context) {
             }
         }
         val appsByContact = loadConnectedApps(results.map { it.id })
-        val whatsappInstalled = isPackageInstalled(ConnectedAppType.WHATSAPP.packageName)
-        results.map { contact ->
+        val installed = ConnectedAppType.values().filter { isPackageInstalled(it.packageName) }
+        return results.map { contact ->
             val apps = appsByContact[contact.id].orEmpty().toMutableList()
-            // wa.me fallback so WhatsApp chat still works when contacts aren't synced with it
-            if (whatsappInstalled && apps.none { it.type == ConnectedAppType.WHATSAPP }) {
-                apps.add(0, ConnectedApp(ConnectedAppType.WHATSAPP, emptyMap()))
-            }
-            contact.copy(apps = apps)
+            // Fallback for installed apps whose contact data rows aren't synced with this contact
+            installed.filter { t -> apps.none { it.type == t } }.forEach { apps.add(ConnectedApp(it, emptyMap())) }
+            contact.copy(apps = apps.sortedBy { it.type.ordinal })
         }
     }
 
@@ -265,7 +283,7 @@ class ContactSearchRepository(private val context: Context) {
             val action = app.resolve(preferred)
             val rowId = app.rows[action]
             if (rowId == null) {
-                if (app.type == ConnectedAppType.WHATSAPP) openWhatsAppChat(context, phone)
+                openWithoutContactRow(context, app.type, phone)
                 return
             }
             runCatching {
@@ -275,6 +293,25 @@ class ContactSearchRepository(private val context: Context) {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
                 context.startActivity(intent)
+            }
+        }
+
+        private fun openWithoutContactRow(context: Context, type: ConnectedAppType, phone: String) {
+            when (type) {
+                ConnectedAppType.WHATSAPP -> openWhatsAppChat(context, phone)
+                ConnectedAppType.TELEGRAM -> runCatching {
+                    val digits = phone.filter { it.isDigit() }
+                    context.startActivity(
+                        Intent(Intent.ACTION_VIEW, Uri.parse("tg://resolve?phone=$digits"))
+                            .setPackage(type.packageName)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    )
+                }
+                ConnectedAppType.MEET -> runCatching {
+                    context.packageManager.getLaunchIntentForPackage(type.packageName)
+                        ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        ?.let { context.startActivity(it) }
+                }
             }
         }
 

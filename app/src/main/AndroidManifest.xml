@@ -61,6 +61,8 @@
         <package android:name="com.google.android.apps.maps" />
         <package android:name="com.android.vending" />
         <package android:name="com.whatsapp" />
+        <package android:name="org.telegram.messenger" />
+        <package android:name="com.google.android.apps.tachyon" />
         <package android:name="in.amazon.mShop.android.shopping" />
         <package android:name="com.flipkart.android" />
         <package android:name="in.swiggy.android" />

@@ -145,14 +145,14 @@ fun FolderIconTile(
                             modifier = Modifier
                                 .widthIn(min = 20.dp)
                                 .height(20.dp)
-                                .background(MaterialTheme.colorScheme.error, CircleShape)
-                                .border(1.5.dp, MaterialTheme.colorScheme.surface, CircleShape)
+                                .background(Color(0xFF1A73E8), CircleShape)
+                                .border(1.5.dp, Color.White, CircleShape)
                                 .padding(horizontal = 5.dp),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
                                 text = badgeText,
-                                color = MaterialTheme.colorScheme.onError,
+                                color = Color.White,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
                             )
@@ -161,8 +161,8 @@ fun FolderIconTile(
                         Box(
                             modifier = Modifier
                                 .size(13.dp)
-                                .background(MaterialTheme.colorScheme.primary, CircleShape)
-                                .border(1.5.dp, MaterialTheme.colorScheme.surface, CircleShape),
+                                .background(Color(0xFF1A73E8), CircleShape)
+                                .border(1.5.dp, Color.White, CircleShape),
                         )
                     }
                 }

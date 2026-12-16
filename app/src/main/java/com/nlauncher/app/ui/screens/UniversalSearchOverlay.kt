@@ -104,6 +104,7 @@ fun UniversalSearchOverlay(
     settings: LauncherSettings,
     launchCounts: Map<String, Int>,
     contactSearchRepo: ContactSearchRepository,
+    onUpdateSettings: ((LauncherSettings) -> LauncherSettings) -> Unit,
     getAssets: (AppEntry) -> AppIconAssets?,
     onClose: () -> Unit,
     onLaunchApp: (AppEntry) -> Unit,
@@ -153,6 +154,9 @@ fun UniversalSearchOverlay(
         if (query.trim().length >= 2) {
             contactMatches = contactSearchRepo.searchContacts(query)
             messageMatches = contactSearchRepo.searchMessages(query)
+        } else if (query.isBlank()) {
+            contactMatches = contactSearchRepo.frequentContacts()
+            messageMatches = emptyList()
         } else {
             contactMatches = emptyList()
             messageMatches = emptyList()
@@ -458,20 +462,32 @@ fun UniversalSearchOverlay(
                 if (contactMatches.isNotEmpty()) {
                     item {
                         Text(
-                            text = "Phone & Contacts",
+                            text = if (query.isBlank()) "Favorites & frequent" else "Phone & Contacts",
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(start = 4.dp),
                         )
                     }
                     items(contactMatches, key = { "${it.id}_${it.phoneNumber}" }) { contact ->
+                        val contactKey = ContactSearchRepository.normalizePhone(contact.phoneNumber)
+                        val defaultType = settings.contactDefaultApps[contactKey]
+                        val orderedApps = contact.apps.sortedByDescending { it.type.name == defaultType }
+                        val openApp: (ConnectedApp, ConnectedAppAction) -> Unit = { app, action ->
+                            ContactSearchRepository.openConnectedApp(context, app, action, contact.phoneNumber)
+                            onClose()
+                        }
                         Surface(
                             shape = RoundedCornerShape(18.dp),
                             color = MaterialTheme.colorScheme.surfaceContainer,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable {
-                                    placeCall(contact.phoneNumber)
+                                    val defaultApp = orderedApps.firstOrNull { it.type.name == defaultType }
+                                    if (settings.contactTapOpensDefaultApp && defaultApp != null) {
+                                        openApp(defaultApp, settings.connectedAppAction)
+                                    } else {
+                                        placeCall(contact.phoneNumber)
+                                    }
                                 },
                         ) {
                             Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
@@ -533,13 +549,20 @@ fun UniversalSearchOverlay(
                                         tint = MaterialTheme.colorScheme.secondary,
                                     )
                                 }
-                                contact.apps.forEach { app ->
+                                orderedApps.forEach { app ->
                                     ConnectedAppButton(
                                         app = app,
+                                        contactName = contact.name,
                                         defaultAction = settings.connectedAppAction,
-                                        onOpen = { action ->
-                                            ContactSearchRepository.openConnectedApp(context, app, action, contact.phoneNumber)
-                                            onClose()
+                                        isContactDefault = app.type.name == defaultType,
+                                        onOpen = { action -> openApp(app, action) },
+                                        onSetContactDefault = { set ->
+                                            onUpdateSettings {
+                                                val map = it.contactDefaultApps
+                                                it.copy(
+                                                    contactDefaultApps = if (set) map + (contactKey to app.type.name) else map - contactKey,
+                                                )
+                                            }
                                         },
                                     )
                                 }
@@ -752,8 +775,11 @@ fun UniversalSearchOverlay(
 @Composable
 private fun ConnectedAppButton(
     app: ConnectedApp,
+    contactName: String,
     defaultAction: ConnectedAppAction,
+    isContactDefault: Boolean,
     onOpen: (ConnectedAppAction) -> Unit,
+    onSetContactDefault: (Boolean) -> Unit,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     val (icon, tint) = when (app.type) {
@@ -774,6 +800,15 @@ private fun ConnectedAppButton(
         ) {
             Icon(icon, contentDescription = app.type.label, tint = tint)
         }
+        if (isContactDefault) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 8.dp, end = 8.dp)
+                    .size(8.dp)
+                    .background(MaterialTheme.colorScheme.primary, CircleShape),
+            )
+        }
         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
             app.actions.forEach { action ->
                 DropdownMenuItem(
@@ -784,6 +819,18 @@ private fun ConnectedAppButton(
                     },
                 )
             }
+            DropdownMenuItem(
+                text = {
+                    Text(
+                        if (isContactDefault) "Clear default for $contactName"
+                        else "Always use ${app.type.label} for $contactName",
+                    )
+                },
+                onClick = {
+                    menuOpen = false
+                    onSetContactDefault(!isContactDefault)
+                },
+            )
         }
     }
 }

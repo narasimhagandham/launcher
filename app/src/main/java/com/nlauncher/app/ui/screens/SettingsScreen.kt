@@ -389,6 +389,13 @@ fun SettingsScreen(
                     )
                     HorizontalDivider()
                     SwitchRow(
+                        title = "Contact tap opens default app",
+                        subtitle = "Tapping a contact uses its default connected app (if set) instead of a phone call",
+                        checked = settings.contactTapOpensDefaultApp,
+                        onCheckedChange = { v -> onUpdateSettings { it.copy(contactTapOpensDefaultApp = v) } },
+                    )
+                    HorizontalDivider()
+                    SwitchRow(
                         title = "Lock Home screen layout",
                         subtitle = "Prevent dragging, removing, or modifying icons & widgets",
                         checked = settings.lockHomeLayout,

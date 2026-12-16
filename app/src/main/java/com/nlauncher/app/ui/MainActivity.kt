@@ -334,6 +334,7 @@ class MainActivity : FragmentActivity() {
                             settings = settings,
                             launchCounts = launchCounts,
                             contactSearchRepo = vm.contactSearchRepo,
+                            onUpdateSettings = vm::updateSettings,
                             getAssets = vm::getIconAssets,
                             onClose = { showUniversalSearch = false },
                             onLaunchApp = vm::launchApp,

@@ -85,6 +85,8 @@ data class LauncherSettings(
     val bottomSearchWidgetId: Int = -1,
     val searchBarAction: SearchBarAction = SearchBarAction.UNIVERSAL_SEARCH,
     val connectedAppAction: ConnectedAppAction = ConnectedAppAction.CHAT,
+    val contactDefaultApps: Map<String, String> = emptyMap(),
+    val contactTapOpensDefaultApp: Boolean = false,
     val enabledSearchApps: Set<String> = DEFAULT_ENABLED_SEARCH_APPS,
     val atAGlanceEnabled: Boolean = true,
     val atAGlanceWeather: Boolean = true,

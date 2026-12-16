@@ -50,6 +50,8 @@ object SettingsBackup {
         put("bottomSearchWidgetId", s.bottomSearchWidgetId)
         put("searchBarAction", s.searchBarAction.name)
         put("connectedAppAction", s.connectedAppAction.name)
+        put("contactDefaultApps", JSONObject().apply { s.contactDefaultApps.forEach { (k, v) -> put(k, v) } })
+        put("contactTapOpensDefaultApp", s.contactTapOpensDefaultApp)
         put("enabledSearchApps", JSONArray(s.enabledSearchApps.sorted()))
         put("atAGlanceEnabled", s.atAGlanceEnabled)
         put("atAGlanceWeather", s.atAGlanceWeather)
@@ -121,6 +123,10 @@ object SettingsBackup {
             bottomSearchWidgetId = obj.optInt("bottomSearchWidgetId", defaults.bottomSearchWidgetId),
             searchBarAction = enumOrDefault(obj.optString("searchBarAction"), defaults.searchBarAction),
             connectedAppAction = enumOrDefault(obj.optString("connectedAppAction"), defaults.connectedAppAction),
+            contactDefaultApps = obj.optJSONObject("contactDefaultApps")?.let { o ->
+                o.keys().asSequence().associateWith { o.optString(it) }.filterValues { it.isNotBlank() }
+            } ?: defaults.contactDefaultApps,
+            contactTapOpensDefaultApp = obj.optBoolean("contactTapOpensDefaultApp", defaults.contactTapOpensDefaultApp),
             enabledSearchApps = enabledSearchApps,
             atAGlanceEnabled = obj.optBoolean("atAGlanceEnabled", defaults.atAGlanceEnabled),
             atAGlanceWeather = obj.optBoolean("atAGlanceWeather", defaults.atAGlanceWeather),
