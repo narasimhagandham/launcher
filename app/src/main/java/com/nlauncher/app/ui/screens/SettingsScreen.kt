@@ -498,46 +498,6 @@ fun SettingsScreen(
                 }
             }
 
-            // N Glance Feed Cards
-            section(icon = Icons.Rounded.Home, title = "N Glance Feed Cards") {
-                SettingsGroupCard {
-                    SwitchRow(
-                        title = "Weather card",
-                        subtitle = "Show live temperature and conditions",
-                        checked = settings.feedShowWeather,
-                        onCheckedChange = { v -> onUpdateSettings { it.copy(feedShowWeather = v) } },
-                    )
-                    HorizontalDivider()
-                    SwitchRow(
-                        title = "Notifications & schedule card",
-                        subtitle = "Unread count, battery, calendar event & alarm",
-                        checked = settings.feedShowNotifications,
-                        onCheckedChange = { v -> onUpdateSettings { it.copy(feedShowNotifications = v) } },
-                    )
-                    HorizontalDivider()
-                    SwitchRow(
-                        title = "Quick note card",
-                        subtitle = "Scratchpad note right after notifications",
-                        checked = settings.feedShowQuickNotes,
-                        onCheckedChange = { v -> onUpdateSettings { it.copy(feedShowQuickNotes = v) } },
-                    )
-                    HorizontalDivider()
-                    SwitchRow(
-                        title = "Quick device shortcuts",
-                        subtitle = "One-tap chips for Wi-Fi, Bluetooth, Display & Sound",
-                        checked = settings.feedShowDeviceControls,
-                        onCheckedChange = { v -> onUpdateSettings { it.copy(feedShowDeviceControls = v) } },
-                    )
-                    HorizontalDivider()
-                    SwitchRow(
-                        title = "Device RAM & storage status",
-                        subtitle = "Show live free RAM and internal storage",
-                        checked = settings.feedShowSystemStorage,
-                        onCheckedChange = { v -> onUpdateSettings { it.copy(feedShowSystemStorage = v) } },
-                    )
-                }
-            }
-
             // App Drawer Settings (Android 15 Pixel features)
             section(icon = Icons.Rounded.Apps, title = "App Drawer") {
                 SettingsGroupCard {

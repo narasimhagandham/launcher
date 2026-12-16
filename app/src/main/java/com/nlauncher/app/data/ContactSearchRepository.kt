@@ -151,9 +151,15 @@ class ContactSearchRepository(private val context: Context) {
             return digits >= 3 && t.all { it.isDigit() || it in "+-() ." }
         }
 
+        fun hasCallPermission(context: Context): Boolean =
+            ContextCompat.checkSelfPermission(context, Manifest.permission.CALL_PHONE) ==
+                PackageManager.PERMISSION_GRANTED
+
+        // Places the call directly when CALL_PHONE is granted, otherwise falls back to the dialer.
         fun dialNumber(context: Context, number: String) {
+            val action = if (hasCallPermission(context)) Intent.ACTION_CALL else Intent.ACTION_DIAL
             runCatching {
-                val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:${Uri.encode(number)}")).apply {
+                val intent = Intent(action, Uri.parse("tel:${Uri.encode(number)}")).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
                 context.startActivity(intent)

@@ -116,6 +116,25 @@ fun UniversalSearchOverlay(
         permTrigger++
     }
 
+    var pendingCallNumber by remember { mutableStateOf<String?>(null) }
+    val callPermLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) {
+        // dialNumber dials directly if granted, otherwise opens the dialer
+        pendingCallNumber?.let { ContactSearchRepository.dialNumber(context, it) }
+        pendingCallNumber = null
+        onClose()
+    }
+    val placeCall: (String) -> Unit = { number ->
+        if (ContactSearchRepository.hasCallPermission(context)) {
+            ContactSearchRepository.dialNumber(context, number)
+            onClose()
+        } else {
+            pendingCallNumber = number
+            callPermLauncher.launch(Manifest.permission.CALL_PHONE)
+        }
+    }
+
     LaunchedEffect(Unit) {
         runCatching { focusRequester.requestFocus() }
     }
@@ -306,8 +325,7 @@ fun UniversalSearchOverlay(
                                 }
                                 IconButton(
                                     onClick = {
-                                        ContactSearchRepository.dialNumber(context, number)
-                                        onClose()
+                                        placeCall(number)
                                     },
                                 ) {
                                     Icon(Icons.Rounded.Call, contentDescription = "Call $number")
@@ -443,8 +461,7 @@ fun UniversalSearchOverlay(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable {
-                                    ContactSearchRepository.dialNumber(context, contact.phoneNumber)
-                                    onClose()
+                                    placeCall(contact.phoneNumber)
                                 },
                         ) {
                             Row(
@@ -481,8 +498,7 @@ fun UniversalSearchOverlay(
                                 }
                                 IconButton(
                                     onClick = {
-                                        ContactSearchRepository.dialNumber(context, contact.phoneNumber)
-                                        onClose()
+                                        placeCall(contact.phoneNumber)
                                     },
                                 ) {
                                     Icon(

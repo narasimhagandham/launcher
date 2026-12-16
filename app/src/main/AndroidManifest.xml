@@ -24,6 +24,9 @@
     <!-- Optional: Search Contacts & Phone numbers in Universal Search -->
     <uses-permission android:name="android.permission.READ_CONTACTS" />
 
+    <!-- Optional: Place calls directly from Universal Search -->
+    <uses-permission android:name="android.permission.CALL_PHONE" />
+
     <!-- Optional: Search SMS Messages in Universal Search -->
     <uses-permission android:name="android.permission.READ_SMS" />
 
