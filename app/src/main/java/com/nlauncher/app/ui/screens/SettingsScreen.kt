@@ -91,7 +91,6 @@ import com.nlauncher.app.data.BottomSearchBarMode
 import com.nlauncher.app.data.DrawerLayoutMode
 import com.nlauncher.app.data.IconShape
 import com.nlauncher.app.data.LauncherSettings
-import com.nlauncher.app.data.ConnectedAppAction
 import com.nlauncher.app.data.SearchBarAction
 import com.nlauncher.app.data.SearchEngine
 import com.nlauncher.app.data.SwipeDownAction
@@ -380,19 +379,11 @@ fun SettingsScreen(
                         onSelect = { act -> onUpdateSettings { it.copy(searchBarAction = act) } },
                     )
                     HorizontalDivider()
-                    EnumPickerRow(
-                        title = "Connected apps default action",
-                        selected = settings.connectedAppAction,
-                        values = ConnectedAppAction.entries,
-                        labelOf = { it.label },
-                        onSelect = { act -> onUpdateSettings { it.copy(connectedAppAction = act) } },
-                    )
-                    HorizontalDivider()
                     SwitchRow(
-                        title = "Contact tap opens default app",
-                        subtitle = "Tapping a contact uses its default connected app (if set) instead of a phone call",
-                        checked = settings.contactTapOpensDefaultApp,
-                        onCheckedChange = { v -> onUpdateSettings { it.copy(contactTapOpensDefaultApp = v) } },
+                        title = "Show favorite contacts",
+                        subtitle = "Display starred favorite contacts in Universal Search",
+                        checked = settings.showFavoriteContacts,
+                        onCheckedChange = { v -> onUpdateSettings { it.copy(showFavoriteContacts = v) } },
                     )
                     HorizontalDivider()
                     SwitchRow(

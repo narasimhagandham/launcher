@@ -49,9 +49,9 @@ object SettingsBackup {
         put("bottomSearchBarMode", s.bottomSearchBarMode.name)
         put("bottomSearchWidgetId", s.bottomSearchWidgetId)
         put("searchBarAction", s.searchBarAction.name)
-        put("connectedAppAction", s.connectedAppAction.name)
-        put("contactDefaultApps", JSONObject().apply { s.contactDefaultApps.forEach { (k, v) -> put(k, v) } })
-        put("contactTapOpensDefaultApp", s.contactTapOpensDefaultApp)
+        put("contactActionApps", JSONObject().apply { s.contactActionApps.forEach { (k, v) -> put(k, v) } })
+        put("showFavoriteContacts", s.showFavoriteContacts)
+        put("favoriteContactOrder", JSONArray(s.favoriteContactOrder))
         put("enabledSearchApps", JSONArray(s.enabledSearchApps.sorted()))
         put("atAGlanceEnabled", s.atAGlanceEnabled)
         put("atAGlanceWeather", s.atAGlanceWeather)
@@ -99,6 +99,16 @@ object SettingsBackup {
         } else {
             defaults.enabledSearchApps
         }
+        val favOrderArr = obj.optJSONArray("favoriteContactOrder")
+        val favoriteContactOrder = if (favOrderArr != null) {
+            buildList {
+                for (i in 0 until favOrderArr.length()) {
+                    favOrderArr.optString(i).takeIf { it.isNotBlank() }?.let(::add)
+                }
+            }
+        } else {
+            defaults.favoriteContactOrder
+        }
         return LauncherSettings(
             themeMode = enumOrDefault(obj.optString("themeMode"), defaults.themeMode),
             dynamicColor = obj.optBoolean("dynamicColor", defaults.dynamicColor),
@@ -122,11 +132,11 @@ object SettingsBackup {
             ),
             bottomSearchWidgetId = obj.optInt("bottomSearchWidgetId", defaults.bottomSearchWidgetId),
             searchBarAction = enumOrDefault(obj.optString("searchBarAction"), defaults.searchBarAction),
-            connectedAppAction = enumOrDefault(obj.optString("connectedAppAction"), defaults.connectedAppAction),
-            contactDefaultApps = obj.optJSONObject("contactDefaultApps")?.let { o ->
+            contactActionApps = obj.optJSONObject("contactActionApps")?.let { o ->
                 o.keys().asSequence().associateWith { o.optString(it) }.filterValues { it.isNotBlank() }
-            } ?: defaults.contactDefaultApps,
-            contactTapOpensDefaultApp = obj.optBoolean("contactTapOpensDefaultApp", defaults.contactTapOpensDefaultApp),
+            } ?: defaults.contactActionApps,
+            showFavoriteContacts = obj.optBoolean("showFavoriteContacts", defaults.showFavoriteContacts),
+            favoriteContactOrder = favoriteContactOrder,
             enabledSearchApps = enabledSearchApps,
             atAGlanceEnabled = obj.optBoolean("atAGlanceEnabled", defaults.atAGlanceEnabled),
             atAGlanceWeather = obj.optBoolean("atAGlanceWeather", defaults.atAGlanceWeather),

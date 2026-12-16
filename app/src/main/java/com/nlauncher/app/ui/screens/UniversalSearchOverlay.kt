@@ -9,13 +9,11 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.layout.height
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,6 +22,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -40,19 +39,23 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Calculate
 import androidx.compose.material.icons.rounded.Call
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.Contacts
+import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.Message
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material.icons.rounded.Sms
-import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
@@ -64,26 +67,34 @@ import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.nlauncher.app.data.AppEntry
 import com.nlauncher.app.data.AppIconAssets
-import com.nlauncher.app.data.ContactMatch
 import com.nlauncher.app.data.ConnectedApp
 import com.nlauncher.app.data.ConnectedAppAction
 import com.nlauncher.app.data.ConnectedAppType
+import com.nlauncher.app.data.ContactMatch
 import com.nlauncher.app.data.ContactSearchRepository
 import com.nlauncher.app.data.LauncherSettings
 import com.nlauncher.app.data.MessageMatch
@@ -127,21 +138,37 @@ fun UniversalSearchOverlay(
         permTrigger++
     }
 
-    var pendingCallNumber by remember { mutableStateOf<String?>(null) }
+    var pendingCallRequest by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
     val callPermLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) {
-        // dialNumber dials directly if granted, otherwise opens the dialer
-        pendingCallNumber?.let { ContactSearchRepository.dialNumber(context, it) }
-        pendingCallNumber = null
+        pendingCallRequest?.let { (number, isVideo) ->
+            if (isVideo) {
+                ContactSearchRepository.placeVideoCall(context, number)
+            } else {
+                ContactSearchRepository.dialNumber(context, number)
+            }
+        }
+        pendingCallRequest = null
         onClose()
     }
+
     val placeCall: (String) -> Unit = { number ->
         if (ContactSearchRepository.hasCallPermission(context)) {
             ContactSearchRepository.dialNumber(context, number)
             onClose()
         } else {
-            pendingCallNumber = number
+            pendingCallRequest = number to false
+            callPermLauncher.launch(Manifest.permission.CALL_PHONE)
+        }
+    }
+
+    val placeVideoCall: (String) -> Unit = { number ->
+        if (ContactSearchRepository.hasCallPermission(context)) {
+            ContactSearchRepository.placeVideoCall(context, number)
+            onClose()
+        } else {
+            pendingCallRequest = number to true
             callPermLauncher.launch(Manifest.permission.CALL_PHONE)
         }
     }
@@ -150,12 +177,12 @@ fun UniversalSearchOverlay(
         runCatching { focusRequester.requestFocus() }
     }
 
-    LaunchedEffect(query, permTrigger) {
+    LaunchedEffect(query, permTrigger, settings.showFavoriteContacts, settings.favoriteContactOrder) {
         if (query.trim().length >= 2) {
             contactMatches = contactSearchRepo.searchContacts(query)
             messageMatches = contactSearchRepo.searchMessages(query)
-        } else if (query.isBlank()) {
-            contactMatches = contactSearchRepo.frequentContacts()
+        } else if (query.isBlank() && settings.showFavoriteContacts) {
+            contactMatches = contactSearchRepo.favoriteContacts(settings.favoriteContactOrder)
             messageMatches = emptyList()
         } else {
             contactMatches = emptyList()
@@ -174,7 +201,6 @@ fun UniversalSearchOverlay(
     val settingsJumps = remember(query) { SearchEngine.matchSettingsJumps(query) }
     val isPhoneQuery = remember(query) { ContactSearchRepository.isPhoneNumberQuery(query) }
     val installedPackages = remember(apps) { apps.map { it.packageName }.toSet() }
-    val whatsappInstalled = remember(installedPackages) { "com.whatsapp" in installedPackages }
     val activeProviders = remember(settings.enabledSearchApps, installedPackages) {
         SearchEngine.universalSearchAppProviders.filter { provider ->
             provider.id in settings.enabledSearchApps && provider.packageName in installedPackages
@@ -337,11 +363,7 @@ fun UniversalSearchOverlay(
                                         style = MaterialTheme.typography.bodySmall,
                                     )
                                 }
-                                IconButton(
-                                    onClick = {
-                                        placeCall(number)
-                                    },
-                                ) {
+                                IconButton(onClick = { placeCall(number) }) {
                                     Icon(Icons.Rounded.Call, contentDescription = "Call $number")
                                 }
                                 IconButton(
@@ -352,19 +374,8 @@ fun UniversalSearchOverlay(
                                 ) {
                                     Icon(Icons.Rounded.Message, contentDescription = "Message $number")
                                 }
-                                if (whatsappInstalled) {
-                                    IconButton(
-                                        onClick = {
-                                            ContactSearchRepository.openWhatsAppChat(context, number)
-                                            onClose()
-                                        },
-                                    ) {
-                                        Icon(
-                                            Icons.Rounded.Sms,
-                                            contentDescription = "WhatsApp $number",
-                                            tint = Color(0xFF25D366),
-                                        )
-                                    }
+                                IconButton(onClick = { placeVideoCall(number) }) {
+                                    Icon(Icons.Rounded.Videocam, contentDescription = "Video call $number")
                                 }
                             }
                         }
@@ -458,116 +469,91 @@ fun UniversalSearchOverlay(
                     }
                 }
 
-                // Phone & Contacts Matches
+                // Favorites (when query is blank) or Phone & Contacts Search Results
                 if (contactMatches.isNotEmpty()) {
+                    val isFavoritesMode = query.isBlank()
                     item {
                         Text(
-                            text = if (query.isBlank()) "Favorites & frequent" else "Phone & Contacts",
+                            text = if (isFavoritesMode) "Favorites" else "Phone & Contacts",
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(start = 4.dp),
                         )
                     }
-                    items(contactMatches, key = { "${it.id}_${it.phoneNumber}" }) { contact ->
-                        val contactKey = ContactSearchRepository.normalizePhone(contact.phoneNumber)
-                        val defaultType = settings.contactDefaultApps[contactKey]
-                        val orderedApps = contact.apps.sortedByDescending { it.type.name == defaultType }
-                        val openApp: (ConnectedApp, ConnectedAppAction) -> Unit = { app, action ->
-                            ContactSearchRepository.openConnectedApp(context, app, action, contact.phoneNumber)
-                            onClose()
-                        }
-                        Surface(
-                            shape = RoundedCornerShape(18.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainer,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    val defaultApp = orderedApps.firstOrNull { it.type.name == defaultType }
-                                    if (settings.contactTapOpensDefaultApp && defaultApp != null) {
-                                        openApp(defaultApp, settings.connectedAppAction)
+
+                    if (isFavoritesMode) {
+                        item {
+                            FavoritesReorderColumn(
+                                contacts = contactMatches,
+                                settings = settings,
+                                onReorder = { reordered ->
+                                    contactMatches = reordered
+                                    val newOrder = reordered.map { ContactSearchRepository.normalizePhone(it.phoneNumber) }
+                                    onUpdateSettings { it.copy(favoriteContactOrder = newOrder) }
+                                },
+                                onTapContact = { contact -> placeCall(contact.phoneNumber) },
+                                onRunAction = { contact, action, linkedApp ->
+                                    if (linkedApp != null) {
+                                        ContactSearchRepository.openConnectedApp(context, linkedApp, action, contact.phoneNumber)
+                                        onClose()
                                     } else {
-                                        placeCall(contact.phoneNumber)
+                                        when (action) {
+                                            ConnectedAppAction.CALL -> placeCall(contact.phoneNumber)
+                                            ConnectedAppAction.CHAT -> {
+                                                ContactSearchRepository.sendSms(context, contact.phoneNumber)
+                                                onClose()
+                                            }
+                                            ConnectedAppAction.VIDEO -> placeVideoCall(contact.phoneNumber)
+                                        }
                                     }
                                 },
-                        ) {
-                            Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .size(38.dp)
-                                        .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
-                                ) {
-                                    Icon(
-                                        Icons.Rounded.Person,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        modifier = Modifier.size(20.dp),
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = contact.name,
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        fontWeight = FontWeight.Medium,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Text(
-                                        text = contact.phoneNumber,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                            }
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                IconButton(
-                                    onClick = {
-                                        placeCall(contact.phoneNumber)
-                                    },
-                                ) {
-                                    Icon(
-                                        Icons.Rounded.Call,
-                                        contentDescription = "Call",
-                                        tint = MaterialTheme.colorScheme.primary,
-                                    )
-                                }
-                                IconButton(
-                                    onClick = {
-                                        ContactSearchRepository.sendSms(context, contact.phoneNumber)
+                                onLinkApp = { phoneNumber, action, type ->
+                                    val key = ContactSearchRepository.contactActionKey(phoneNumber, action)
+                                    onUpdateSettings { s ->
+                                        val next = if (type == null) {
+                                            s.contactActionApps - key
+                                        } else {
+                                            s.contactActionApps + (key to type.name)
+                                        }
+                                        s.copy(contactActionApps = next)
+                                    }
+                                },
+                            )
+                        }
+                    } else {
+                        items(contactMatches, key = { "${it.id}_${it.phoneNumber}" }) { contact ->
+                            ContactActionCard(
+                                contact = contact,
+                                settings = settings,
+                                showDragHandle = false,
+                                onTapContact = { placeCall(contact.phoneNumber) },
+                                onRunAction = { action, linkedApp ->
+                                    if (linkedApp != null) {
+                                        ContactSearchRepository.openConnectedApp(context, linkedApp, action, contact.phoneNumber)
                                         onClose()
-                                    },
-                                ) {
-                                    Icon(
-                                        Icons.Rounded.Message,
-                                        contentDescription = "Message",
-                                        tint = MaterialTheme.colorScheme.secondary,
-                                    )
-                                }
-                                orderedApps.forEach { app ->
-                                    ConnectedAppButton(
-                                        app = app,
-                                        contactName = contact.name,
-                                        defaultAction = settings.connectedAppAction,
-                                        isContactDefault = app.type.name == defaultType,
-                                        onOpen = { action -> openApp(app, action) },
-                                        onSetContactDefault = { set ->
-                                            onUpdateSettings {
-                                                val map = it.contactDefaultApps
-                                                it.copy(
-                                                    contactDefaultApps = if (set) map + (contactKey to app.type.name) else map - contactKey,
-                                                )
+                                    } else {
+                                        when (action) {
+                                            ConnectedAppAction.CALL -> placeCall(contact.phoneNumber)
+                                            ConnectedAppAction.CHAT -> {
+                                                ContactSearchRepository.sendSms(context, contact.phoneNumber)
+                                                onClose()
                                             }
-                                        },
-                                    )
-                                }
-                            }
-                            }
+                                            ConnectedAppAction.VIDEO -> placeVideoCall(contact.phoneNumber)
+                                        }
+                                    }
+                                },
+                                onLinkApp = { action, type ->
+                                    val key = ContactSearchRepository.contactActionKey(contact.phoneNumber, action)
+                                    onUpdateSettings { s ->
+                                        val next = if (type == null) {
+                                            s.contactActionApps - key
+                                        } else {
+                                            s.contactActionApps + (key to type.name)
+                                        }
+                                        s.copy(contactActionApps = next)
+                                    }
+                                },
+                            )
                         }
                     }
                 }
@@ -771,66 +757,291 @@ fun UniversalSearchOverlay(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ConnectedAppButton(
-    app: ConnectedApp,
-    contactName: String,
-    defaultAction: ConnectedAppAction,
-    isContactDefault: Boolean,
-    onOpen: (ConnectedAppAction) -> Unit,
-    onSetContactDefault: (Boolean) -> Unit,
+private fun FavoritesReorderColumn(
+    contacts: List<ContactMatch>,
+    settings: LauncherSettings,
+    onReorder: (List<ContactMatch>) -> Unit,
+    onTapContact: (ContactMatch) -> Unit,
+    onRunAction: (ContactMatch, ConnectedAppAction, ConnectedApp?) -> Unit,
+    onLinkApp: (String, ConnectedAppAction, ConnectedAppType?) -> Unit,
 ) {
-    var menuOpen by remember { mutableStateOf(false) }
-    val (icon, tint) = when (app.type) {
-        ConnectedAppType.WHATSAPP -> Icons.Rounded.Sms to Color(0xFF25D366)
-        ConnectedAppType.TELEGRAM -> Icons.Rounded.Send to Color(0xFF229ED9)
-        ConnectedAppType.MEET -> Icons.Rounded.Videocam to Color(0xFF00897B)
-    }
-    Box {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .size(48.dp)
-                .combinedClickable(
-                    onClick = { onOpen(app.resolve(defaultAction)) },
-                    onLongClick = { menuOpen = true },
-                    onLongClickLabel = "More actions",
-                ),
-        ) {
-            Icon(icon, contentDescription = app.type.label, tint = tint)
-        }
-        if (isContactDefault) {
+    var localList by remember(contacts) { mutableStateOf(contacts) }
+    var draggingKey by remember { mutableStateOf<String?>(null) }
+    var dragOffsetY by remember { mutableFloatStateOf(0f) }
+    var itemHeightPx by remember { mutableIntStateOf(1) }
+
+    Column(
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        localList.forEachIndexed { index, contact ->
+            val key = "${contact.id}_${contact.phoneNumber}"
+            val isDragging = draggingKey == key
             Box(
                 modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(top = 8.dp, end = 8.dp)
-                    .size(8.dp)
-                    .background(MaterialTheme.colorScheme.primary, CircleShape),
+                    .fillMaxWidth()
+                    .zIndex(if (isDragging) 10f else 0f)
+                    .onSizeChanged { sz ->
+                        if (sz.height > 0) itemHeightPx = sz.height
+                    }
+                    .graphicsLayer {
+                        if (isDragging) {
+                            translationY = dragOffsetY
+                            scaleX = 1.02f
+                            scaleY = 1.02f
+                        }
+                    },
+            ) {
+                ContactActionCard(
+                    contact = contact,
+                    settings = settings,
+                    showDragHandle = true,
+                    dragHandleModifier = Modifier.pointerInput(key, localList.size) {
+                        detectVerticalDragGestures(
+                            onDragStart = {
+                                draggingKey = key
+                                dragOffsetY = 0f
+                            },
+                            onVerticalDrag = { change, dragAmount ->
+                                change.consume()
+                                dragOffsetY += dragAmount
+                                val curIdx = localList.indexOfFirst { "${it.id}_${it.phoneNumber}" == key }
+                                if (curIdx >= 0 && itemHeightPx > 0) {
+                                    val step = itemHeightPx.toFloat()
+                                    if (dragOffsetY > step * 0.6f && curIdx < localList.lastIndex) {
+                                        val mutable = localList.toMutableList()
+                                        val moved = mutable.removeAt(curIdx)
+                                        mutable.add(curIdx + 1, moved)
+                                        localList = mutable
+                                        dragOffsetY -= step
+                                    } else if (dragOffsetY < -step * 0.6f && curIdx > 0) {
+                                        val mutable = localList.toMutableList()
+                                        val moved = mutable.removeAt(curIdx)
+                                        mutable.add(curIdx - 1, moved)
+                                        localList = mutable
+                                        dragOffsetY += step
+                                    }
+                                }
+                            },
+                            onDragEnd = {
+                                draggingKey = null
+                                dragOffsetY = 0f
+                                onReorder(localList)
+                            },
+                            onDragCancel = {
+                                draggingKey = null
+                                dragOffsetY = 0f
+                            },
+                        )
+                    },
+                    onTapContact = { onTapContact(contact) },
+                    onRunAction = { action, linked -> onRunAction(contact, action, linked) },
+                    onLinkApp = { action, type -> onLinkApp(contact.phoneNumber, action, type) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ContactActionCard(
+    contact: ContactMatch,
+    settings: LauncherSettings,
+    showDragHandle: Boolean,
+    dragHandleModifier: Modifier = Modifier,
+    onTapContact: () -> Unit,
+    onRunAction: (ConnectedAppAction, ConnectedApp?) -> Unit,
+    onLinkApp: (ConnectedAppAction, ConnectedAppType?) -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(onClick = onTapContact),
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(38.dp)
+                        .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
+                ) {
+                    Icon(
+                        Icons.Rounded.Person,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = contact.name,
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = contact.phoneNumber,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (showDragHandle) {
+                    Icon(
+                        imageVector = Icons.Rounded.DragHandle,
+                        contentDescription = "Reorder favorite",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = dragHandleModifier
+                            .padding(start = 8.dp)
+                            .size(24.dp),
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            // 3 Action Buttons: Call, Message, Video — each supports long-press to link/clear a connected app
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                listOf(
+                    Triple(ConnectedAppAction.CALL, Icons.Rounded.Call, "Call"),
+                    Triple(ConnectedAppAction.CHAT, Icons.Rounded.Message, "Message"),
+                    Triple(ConnectedAppAction.VIDEO, Icons.Rounded.Videocam, "Video"),
+                ).forEach { (action, icon, label) ->
+                    val key = ContactSearchRepository.contactActionKey(contact.phoneNumber, action)
+                    val linkedTypeName = settings.contactActionApps[key]
+                    val linkedApp = contact.apps.firstOrNull { it.type.name == linkedTypeName && it.supports(action) }
+                    val supportedApps = contact.apps.filter { it.supports(action) }
+
+                    ContactActionButton(
+                        action = action,
+                        icon = icon,
+                        defaultLabel = label,
+                        linkedApp = linkedApp,
+                        supportedApps = supportedApps,
+                        onExecute = { onRunAction(action, linkedApp) },
+                        onSelectApp = { type -> onLinkApp(action, type) },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ContactActionButton(
+    action: ConnectedAppAction,
+    icon: ImageVector,
+    defaultLabel: String,
+    linkedApp: ConnectedApp?,
+    supportedApps: List<ConnectedApp>,
+    onExecute: () -> Unit,
+    onSelectApp: (ConnectedAppType?) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var menuOpen by remember { mutableStateOf(false) }
+
+    val accentColor = when (linkedApp?.type) {
+        ConnectedAppType.WHATSAPP -> Color(0xFF25D366)
+        ConnectedAppType.TELEGRAM -> Color(0xFF229ED9)
+        ConnectedAppType.MEET -> Color(0xFF00897B)
+        null -> when (action) {
+            ConnectedAppAction.CALL -> MaterialTheme.colorScheme.primary
+            ConnectedAppAction.CHAT -> MaterialTheme.colorScheme.secondary
+            ConnectedAppAction.VIDEO -> MaterialTheme.colorScheme.tertiary
+        }
+    }
+
+    val containerColor = if (linkedApp != null) {
+        accentColor.copy(alpha = 0.14f)
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerHigh
+    }
+
+    Box(modifier = modifier) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(38.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(containerColor)
+                .combinedClickable(
+                    onClick = onExecute,
+                    onLongClick = {
+                        if (supportedApps.isNotEmpty() || linkedApp != null) {
+                            menuOpen = true
+                        }
+                    },
+                    onLongClickLabel = "Choose connected app for $defaultLabel",
+                )
+                .padding(horizontal = 8.dp),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = defaultLabel,
+                tint = accentColor,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(modifier = Modifier.width(5.dp))
+            Text(
+                text = linkedApp?.type?.label ?: defaultLabel,
+                color = if (linkedApp != null) accentColor else MaterialTheme.colorScheme.onSurface,
+                fontSize = 12.sp,
+                fontWeight = if (linkedApp != null) FontWeight.SemiBold else FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
-        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-            app.actions.forEach { action ->
+
+        DropdownMenu(
+            expanded = menuOpen,
+            onDismissRequest = { menuOpen = false },
+        ) {
+            supportedApps.forEach { app ->
+                val isSelected = linkedApp?.type == app.type
                 DropdownMenuItem(
                     text = { Text("${app.type.label} ${action.label.lowercase()}") },
+                    trailingIcon = if (isSelected) {
+                        { Icon(Icons.Rounded.Check, contentDescription = "Linked", tint = MaterialTheme.colorScheme.primary) }
+                    } else {
+                        null
+                    },
                     onClick = {
                         menuOpen = false
-                        onOpen(action)
+                        onSelectApp(app.type)
                     },
                 )
             }
-            DropdownMenuItem(
-                text = {
-                    Text(
-                        if (isContactDefault) "Clear default for $contactName"
-                        else "Always use ${app.type.label} for $contactName",
-                    )
-                },
-                onClick = {
-                    menuOpen = false
-                    onSetContactDefault(!isContactDefault)
-                },
-            )
+            if (linkedApp != null) {
+                HorizontalDivider()
+                DropdownMenuItem(
+                    text = { Text("Clear connected app", color = MaterialTheme.colorScheme.error) },
+                    leadingIcon = {
+                        Icon(
+                            Icons.Rounded.Clear,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.error,
+                        )
+                    },
+                    onClick = {
+                        menuOpen = false
+                        onSelectApp(null)
+                    },
+                )
+            }
         }
     }
 }
@@ -859,7 +1070,6 @@ private fun launchAppSearch(
         return
     }
 
-    // For apps without a public URL search scheme (e.g. Rapido, WhatsApp): copy query and open the app
     runCatching {
         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
         cm?.setPrimaryClip(ClipData.newPlainText("search", rawQuery.trim()))

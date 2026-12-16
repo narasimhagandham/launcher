@@ -2,6 +2,9 @@ package com.nlauncher.app
 
 import com.nlauncher.app.data.AppCategory
 import com.nlauncher.app.data.AppEntry
+import com.nlauncher.app.data.ConnectedAppAction
+import com.nlauncher.app.data.ConnectedAppType
+import com.nlauncher.app.data.ContactMatch
 import com.nlauncher.app.data.ContactSearchRepository
 import com.nlauncher.app.data.SearchEngine
 import org.junit.Assert.assertEquals
@@ -60,5 +63,32 @@ class SearchEngineTest {
         assertTrue("google" in ids)
         assertTrue("maps" in ids)
         assertTrue("youtube" in ids)
+    }
+
+    @Test
+    fun connectedAppCapabilities_andFavoritesOrder_workCleanly() {
+        assertTrue(ConnectedAppType.MEET.supports(ConnectedAppAction.CALL))
+        assertTrue(ConnectedAppType.MEET.supports(ConnectedAppAction.VIDEO))
+        assertFalse(ConnectedAppType.MEET.supports(ConnectedAppAction.CHAT))
+
+        assertTrue(ConnectedAppType.WHATSAPP.supports(ConnectedAppAction.CHAT))
+        assertTrue(ConnectedAppType.WHATSAPP.supports(ConnectedAppAction.CALL))
+        assertTrue(ConnectedAppType.WHATSAPP.supports(ConnectedAppAction.VIDEO))
+
+        assertEquals(
+            "+919876543210|VIDEO",
+            ContactSearchRepository.contactActionKey("+91 98765-43210", ConnectedAppAction.VIDEO),
+        )
+
+        val contacts = listOf(
+            ContactMatch(1L, "Alice", "+911111111111"),
+            ContactMatch(2L, "Bob", "+912222222222"),
+            ContactMatch(3L, "Charlie", "+913333333333"),
+        )
+        val sorted = ContactSearchRepository.sortFavoritesByOrder(
+            contacts,
+            listOf("+913333333333", "+911111111111"),
+        )
+        assertEquals(listOf("Charlie", "Alice", "Bob"), sorted.map { it.name })
     }
 }

@@ -1,12 +1,14 @@
 package com.nlauncher.app.data
 
 import android.Manifest
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.ContactsContract
 import android.provider.Telephony
+import android.telecom.VideoProfile
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -38,26 +40,25 @@ enum class ConnectedAppType(
         mapOf(
             ConnectedAppAction.CHAT to "vnd.android.cursor.item/vnd.org.telegram.messenger.android.profile",
             ConnectedAppAction.CALL to "vnd.android.cursor.item/vnd.org.telegram.messenger.android.call",
+            ConnectedAppAction.VIDEO to "vnd.android.cursor.item/vnd.org.telegram.messenger.android.call.video",
         ),
     ),
     MEET(
         "Meet",
         "com.google.android.apps.tachyon",
-        mapOf(ConnectedAppAction.VIDEO to "vnd.android.cursor.item/vnd.com.google.android.apps.tachyon.phone"),
+        mapOf(
+            ConnectedAppAction.CALL to "vnd.android.cursor.item/com.google.android.apps.tachyon.phone.audio",
+            ConnectedAppAction.VIDEO to "vnd.android.cursor.item/com.google.android.apps.tachyon.phone",
+        ),
     ),
+    ;
+
+    fun supports(action: ConnectedAppAction): Boolean = action in mimeTypes
 }
 
 // A contact's account in another app; rows maps each supported action to its ContactsContract data row id.
 data class ConnectedApp(val type: ConnectedAppType, val rows: Map<ConnectedAppAction, Long>) {
-    val actions: List<ConnectedAppAction>
-        get() = when {
-            rows.isNotEmpty() -> ConnectedAppAction.entries.filter { it in rows }
-            else -> listOf(type.mimeTypes.keys.first())
-        }
-
-    // Falls back to the app's closest supported action when the preferred one is unavailable.
-    fun resolve(preferred: ConnectedAppAction): ConnectedAppAction =
-        if (rows.isEmpty() || preferred in rows) preferred else actions.first()
+    fun supports(action: ConnectedAppAction): Boolean = type.supports(action)
 }
 
 data class MessageMatch(
@@ -86,20 +87,23 @@ class ContactSearchRepository(private val context: Context) {
         queryContacts(
             selection = "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME_PRIMARY} LIKE ? OR ${ContactsContract.CommonDataKinds.Phone.NUMBER} LIKE ?",
             args = arrayOf(likeArg, likeArg),
-            sortOrder = "${ContactsContract.CommonDataKinds.Phone.TIMES_CONTACTED} DESC, ${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME_PRIMARY} ASC",
+            sortOrder = "${ContactsContract.CommonDataKinds.Phone.STARRED} DESC, ${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME_PRIMARY} ASC",
             limit = limit,
         )
     }
 
-    // Starred contacts first, then the most frequently contacted ones.
-    suspend fun frequentContacts(limit: Int = 5): List<ContactMatch> = withContext(Dispatchers.IO) {
+    suspend fun favoriteContacts(
+        savedOrder: List<String> = emptyList(),
+        limit: Int = 20,
+    ): List<ContactMatch> = withContext(Dispatchers.IO) {
         if (!hasContactsPermission()) return@withContext emptyList()
-        queryContacts(
-            selection = "${ContactsContract.CommonDataKinds.Phone.STARRED} = 1 OR ${ContactsContract.CommonDataKinds.Phone.TIMES_CONTACTED} > 0",
+        val starred = queryContacts(
+            selection = "${ContactsContract.CommonDataKinds.Phone.STARRED} = 1",
             args = null,
-            sortOrder = "${ContactsContract.CommonDataKinds.Phone.STARRED} DESC, ${ContactsContract.CommonDataKinds.Phone.TIMES_CONTACTED} DESC, ${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME_PRIMARY} ASC",
+            sortOrder = "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME_PRIMARY} ASC",
             limit = limit,
         )
+        sortFavoritesByOrder(starred, savedOrder)
     }
 
     private fun queryContacts(selection: String, args: Array<String>?, sortOrder: String, limit: Int): List<ContactMatch> {
@@ -131,10 +135,9 @@ class ContactSearchRepository(private val context: Context) {
             }
         }
         val appsByContact = loadConnectedApps(results.map { it.id })
-        val installed = ConnectedAppType.values().filter { isPackageInstalled(it.packageName) }
+        val installed = ConnectedAppType.entries.filter { isPackageInstalled(it.packageName) }
         return results.map { contact ->
             val apps = appsByContact[contact.id].orEmpty().toMutableList()
-            // Fallback for installed apps whose contact data rows aren't synced with this contact
             installed.filter { t -> apps.none { it.type == t } }.forEach { apps.add(ConnectedApp(it, emptyMap())) }
             contact.copy(apps = apps.sortedBy { it.type.ordinal })
         }
@@ -145,7 +148,7 @@ class ContactSearchRepository(private val context: Context) {
 
     private fun loadConnectedApps(contactIds: List<Long>): Map<Long, List<ConnectedApp>> {
         if (contactIds.isEmpty()) return emptyMap()
-        val mimeToKey = ConnectedAppType.values().flatMap { t ->
+        val mimeToKey = ConnectedAppType.entries.flatMap { t ->
             t.mimeTypes.map { (action, mime) -> mime to (t to action) }
         }.toMap()
         val mimePlaceholders = mimeToKey.keys.joinToString(",") { "?" }
@@ -249,6 +252,18 @@ class ContactSearchRepository(private val context: Context) {
         fun normalizePhone(raw: String): String =
             raw.filter { it.isDigit() || it == '+' }
 
+        fun contactActionKey(phoneNumber: String, action: ConnectedAppAction): String =
+            "${normalizePhone(phoneNumber)}|${action.name}"
+
+        fun sortFavoritesByOrder(contacts: List<ContactMatch>, savedOrder: List<String>): List<ContactMatch> {
+            if (savedOrder.isEmpty()) return contacts
+            val rank = savedOrder.withIndex().associate { it.value to it.index }
+            return contacts.sortedWith(
+                compareBy<ContactMatch> { rank[normalizePhone(it.phoneNumber)] ?: Int.MAX_VALUE }
+                    .thenBy { it.name.lowercase() },
+            )
+        }
+
         fun isPhoneNumberQuery(query: String): Boolean {
             val t = query.trim()
             val digits = t.count { it.isDigit() }
@@ -270,6 +285,22 @@ class ContactSearchRepository(private val context: Context) {
             }
         }
 
+        fun placeVideoCall(context: Context, number: String) {
+            val uri = Uri.parse("tel:${Uri.encode(number)}")
+            if (hasCallPermission(context)) {
+                val videoCallIntent = Intent(Intent.ACTION_CALL, uri).apply {
+                    putExtra("android.telecom.extra.START_CALL_WITH_VIDEO_STATE", VideoProfile.STATE_BIDIRECTIONAL)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                if (tryStart(context, videoCallIntent)) return
+            }
+            val dialFallback = Intent(Intent.ACTION_DIAL, uri).apply {
+                putExtra("android.telecom.extra.START_CALL_WITH_VIDEO_STATE", VideoProfile.STATE_BIDIRECTIONAL)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            tryStart(context, dialFallback)
+        }
+
         fun sendSms(context: Context, address: String) {
             runCatching {
                 val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:${Uri.encode(address)}")).apply {
@@ -279,41 +310,109 @@ class ContactSearchRepository(private val context: Context) {
             }
         }
 
-        fun openConnectedApp(context: Context, app: ConnectedApp, preferred: ConnectedAppAction, phone: String) {
-            val action = app.resolve(preferred)
+        fun openConnectedApp(context: Context, app: ConnectedApp, action: ConnectedAppAction, phone: String) {
+            if (!app.supports(action)) return
+            val mimeType = app.type.mimeTypes.getValue(action)
             val rowId = app.rows[action]
-            if (rowId == null) {
-                openWithoutContactRow(context, app.type, phone)
-                return
-            }
-            runCatching {
-                val uri = Uri.withAppendedPath(ContactsContract.Data.CONTENT_URI, rowId.toString())
-                val intent = Intent(Intent.ACTION_VIEW).apply {
-                    setDataAndType(uri, app.type.mimeTypes.getValue(action))
+
+            if (rowId != null) {
+                val dataUri = Uri.withAppendedPath(ContactsContract.Data.CONTENT_URI, rowId.toString())
+                val rowIntent = Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(dataUri, mimeType)
+                    setPackage(app.type.packageName)
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
-                context.startActivity(intent)
+                if (tryStart(context, rowIntent)) return
+
+                val rowIntentNoPkg = Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(dataUri, mimeType)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                if (tryStart(context, rowIntentNoPkg)) return
+            }
+
+            openWithoutContactRow(context, app.type, action, mimeType, phone)
+        }
+
+        private fun openWithoutContactRow(
+            context: Context,
+            type: ConnectedAppType,
+            action: ConnectedAppAction,
+            mimeType: String,
+            phone: String,
+        ) {
+            val telUri = Uri.parse("tel:${Uri.encode(phone)}")
+            when (type) {
+                ConnectedAppType.MEET -> {
+                    val isAudioOnly = action == ConnectedAppAction.CALL
+                    val meetCandidates = listOf(
+                        Intent(Intent.ACTION_VIEW).apply {
+                            setDataAndType(telUri, mimeType)
+                            setPackage(type.packageName)
+                        },
+                        Intent("com.google.android.apps.tachyon.action.CALL").apply {
+                            data = telUri
+                            setPackage(type.packageName)
+                            putExtra("com.google.android.apps.tachyon.extra.IS_AUDIO_ONLY", isAudioOnly)
+                        },
+                        Intent("com.google.android.apps.tachyon.action.CALL").apply {
+                            component = ComponentName(
+                                type.packageName,
+                                "com.google.android.apps.tachyon.ExternalCallActivity",
+                            )
+                            data = telUri
+                            putExtra("com.google.android.apps.tachyon.extra.IS_AUDIO_ONLY", isAudioOnly)
+                        },
+                        Intent(
+                            Intent.ACTION_VIEW,
+                            Uri.parse("https://meet.google.com/call?ph=${Uri.encode(normalizePhone(phone))}"),
+                        ).setPackage(type.packageName),
+                    )
+                    for (candidate in meetCandidates) {
+                        candidate.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        if (tryStart(context, candidate)) return
+                    }
+                    context.packageManager.getLaunchIntentForPackage(type.packageName)
+                        ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        ?.let { tryStart(context, it) }
+                }
+
+                ConnectedAppType.WHATSAPP -> {
+                    if (action != ConnectedAppAction.CHAT) {
+                        val waIntent = Intent(Intent.ACTION_VIEW).apply {
+                            setDataAndType(telUri, mimeType)
+                            setPackage(type.packageName)
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        if (tryStart(context, waIntent)) return
+                    }
+                    openWhatsAppChat(context, phone)
+                }
+
+                ConnectedAppType.TELEGRAM -> {
+                    val tgMimeIntent = Intent(Intent.ACTION_VIEW).apply {
+                        setDataAndType(telUri, mimeType)
+                        setPackage(type.packageName)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    if (tryStart(context, tgMimeIntent)) return
+
+                    val digits = phone.filter { it.isDigit() }
+                    val resolveIntent = Intent(Intent.ACTION_VIEW, Uri.parse("tg://resolve?phone=$digits"))
+                        .setPackage(type.packageName)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    tryStart(context, resolveIntent)
+                }
             }
         }
 
-        private fun openWithoutContactRow(context: Context, type: ConnectedAppType, phone: String) {
-            when (type) {
-                ConnectedAppType.WHATSAPP -> openWhatsAppChat(context, phone)
-                ConnectedAppType.TELEGRAM -> runCatching {
-                    val digits = phone.filter { it.isDigit() }
-                    context.startActivity(
-                        Intent(Intent.ACTION_VIEW, Uri.parse("tg://resolve?phone=$digits"))
-                            .setPackage(type.packageName)
-                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                    )
-                }
-                ConnectedAppType.MEET -> runCatching {
-                    context.packageManager.getLaunchIntentForPackage(type.packageName)
-                        ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        ?.let { context.startActivity(it) }
-                }
+        private fun tryStart(context: Context, intent: Intent): Boolean = runCatching {
+            if (intent.component == null && intent.resolveActivity(context.packageManager) == null) {
+                return false
             }
-        }
+            context.startActivity(intent)
+            true
+        }.getOrDefault(false)
 
         fun openWhatsAppChat(context: Context, rawPhone: String) {
             val digits = rawPhone.filter { it.isDigit() }
@@ -326,14 +425,11 @@ class ContactSearchRepository(private val context: Context) {
                 setPackage("com.whatsapp")
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            val started = runCatching { context.startActivity(intent); true }.getOrDefault(false)
-            if (!started) {
-                runCatching {
-                    context.startActivity(
-                        Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                    )
-                }
-            }
+            if (tryStart(context, intent)) return
+            tryStart(
+                context,
+                Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
         }
     }
 }
