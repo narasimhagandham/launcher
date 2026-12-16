@@ -106,7 +106,6 @@ fun AppIconTile(
 
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(16.dp))
             .let { base ->
                 if (enableClick) {
                     base.combinedClickable(
@@ -151,7 +150,7 @@ fun AppIconTile(
             Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .offset(x = 2.dp, y = (-4).dp),
+                    .offset(x = 4.dp, y = (-3).dp),
             ) {
                 androidx.compose.animation.AnimatedVisibility(
                     visible = notificationCount > 0 && badgeStyle != BadgeStyle.NONE,
@@ -162,15 +161,15 @@ fun AppIconTile(
                         BadgeStyle.COUNT -> {
                             Box(
                                 modifier = Modifier
-                                    .widthIn(min = 20.dp)
-                                    .height(20.dp)
+                                    .widthIn(min = 22.dp)
+                                    .height(22.dp)
                                     .background(
-                                        color = MaterialTheme.colorScheme.error,
+                                        color = Color(0xFFE53935),
                                         shape = CircleShape,
                                     )
                                     .border(
-                                        width = 1.5.dp,
-                                        color = MaterialTheme.colorScheme.surface,
+                                        width = 2.dp,
+                                        color = Color.White,
                                         shape = CircleShape,
                                     )
                                     .padding(horizontal = 5.dp),
@@ -178,8 +177,8 @@ fun AppIconTile(
                             ) {
                                 Text(
                                     text = badgeText,
-                                    color = MaterialTheme.colorScheme.onError,
-                                    fontSize = 10.sp,
+                                    color = Color.White,
+                                    fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
                                     maxLines = 1,
                                 )
@@ -188,14 +187,14 @@ fun AppIconTile(
                         BadgeStyle.DOT -> {
                             Box(
                                 modifier = Modifier
-                                    .size(13.dp)
+                                    .size(15.dp)
                                     .background(
-                                        color = MaterialTheme.colorScheme.primary,
+                                        color = Color(0xFFE53935),
                                         shape = CircleShape,
                                     )
                                     .border(
-                                        width = 1.5.dp,
-                                        color = MaterialTheme.colorScheme.surface,
+                                        width = 2.dp,
+                                        color = Color.White,
                                         shape = CircleShape,
                                     ),
                             )

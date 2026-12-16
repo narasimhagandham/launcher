@@ -206,6 +206,21 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         if (idx < 0) return
         val item = list[idx]
         val otherItems = list.filter { it.id != id }
+        if (item is HomeItem.Widget) {
+            val s = settings.value
+            val minRow = if (targetPage == 0 && s.atAGlanceEnabled) 1 else 0
+            val row = targetRow.coerceIn(minRow, (s.gridRows - item.spanY).coerceAtLeast(minRow))
+            val col = targetCol.coerceIn(0, (s.gridColumns - item.spanX).coerceAtLeast(0))
+            val blocked = (0 until item.spanY).any { dr ->
+                (0 until item.spanX).any { dc ->
+                    isCellOccupied(otherItems, targetPage, row + dr, col + dc)
+                }
+            }
+            if (blocked) return
+            list[idx] = item.copy(page = targetPage, row = row, col = col)
+            prefsRepo.setHomeItems(list)
+            return
+        }
         val occupant = otherItems.firstOrNull {
             it.page == targetPage && it.row == targetRow && it.col == targetCol
         }

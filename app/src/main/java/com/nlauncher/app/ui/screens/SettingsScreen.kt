@@ -91,7 +91,6 @@ import com.nlauncher.app.data.BottomSearchBarMode
 import com.nlauncher.app.data.DrawerLayoutMode
 import com.nlauncher.app.data.IconShape
 import com.nlauncher.app.data.LauncherSettings
-import com.nlauncher.app.data.LeftFeedMode
 import com.nlauncher.app.data.SearchBarAction
 import com.nlauncher.app.data.SearchEngine
 import com.nlauncher.app.data.SwipeDownAction
@@ -436,14 +435,6 @@ fun SettingsScreen(
                         title = "Weather city override",
                         subtitle = settings.customWeatherCity.ifBlank { "Automatic (device location)" },
                         onClick = { showCityDialog = true },
-                    )
-                    HorizontalDivider()
-                    EnumPickerRow(
-                        title = "Swipe right from Home",
-                        selected = settings.leftFeedMode,
-                        values = LeftFeedMode.entries,
-                        labelOf = { it.label },
-                        onSelect = { mode -> onUpdateSettings { it.copy(leftFeedMode = mode) } },
                     )
                     HorizontalDivider()
                     SwitchRow(

@@ -8,6 +8,7 @@ import android.net.Uri
 import android.speech.RecognizerIntent
 import android.widget.Toast
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -56,24 +57,18 @@ fun PixelGoogleSearchBar(
     onLensClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val bgBrush = Brush.horizontalGradient(
-        colors = listOf(
-            MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f),
-            MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.94f),
-        ),
-    )
-    val borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+    val dark = isSystemInDarkTheme()
+    val barColor = if (dark) Color(0xFF303134) else Color(0xFFF1F3F4)
+    val iconTint = if (dark) Color.White else Color(0xFF202124)
+    val textColor = if (dark) Color(0xFF9AA0A6) else Color(0xFF5F6368)
 
     Surface(
         shape = CircleShape,
-        color = Color.Transparent,
-        shadowElevation = 6.dp,
+        color = barColor,
+        shadowElevation = 3.dp,
         modifier = modifier
             .fillMaxWidth()
-            .height(54.dp)
-            .clip(CircleShape)
-            .background(bgBrush, CircleShape)
-            .border(1.dp, borderColor, CircleShape),
+            .height(54.dp),
     ) {
         Row(
             modifier = Modifier
@@ -82,7 +77,7 @@ fun PixelGoogleSearchBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            // Google "G" button — opens Google Search directly
+            // Google "G" button â€” opens Google Search directly
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
@@ -107,26 +102,26 @@ fun PixelGoogleSearchBar(
             ) {
                 Text(
                     text = "Search",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = textColor,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Normal,
                     maxLines = 1,
                 )
             }
 
-            // AI Mode, Voice and Google Lens — Google-style multicolor glyphs
+            // AI Mode, Voice and Google Lens â€” Google-style multicolor glyphs
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 SearchActionButton(contentDescription = "Google AI Mode", onClick = onAiSearchClick) {
-                    GoogleAiSparkIcon(modifier = Modifier.size(28.dp))
+                    GoogleAiSparkIcon(modifier = Modifier.size(24.dp), tint = iconTint)
                 }
                 SearchActionButton(contentDescription = "Voice search", onClick = onVoiceClick) {
-                    GoogleMicIcon(modifier = Modifier.size(28.dp))
+                    GoogleMicIcon(modifier = Modifier.size(24.dp), tint = iconTint)
                 }
                 SearchActionButton(contentDescription = "Google Lens", onClick = onLensClick) {
-                    GoogleLensIcon(modifier = Modifier.size(28.dp))
+                    GoogleLensIcon(modifier = Modifier.size(24.dp), tint = iconTint)
                 }
             }
         }
@@ -157,7 +152,11 @@ private val GoogleYellow = Color(0xFFFBBC05)
 private val GoogleGreen = Color(0xFF34A853)
 
 @Composable
-fun GoogleMicIcon(modifier: Modifier = Modifier) {
+fun GoogleMicIcon(modifier: Modifier = Modifier, tint: Color? = null) {
+    val GoogleBlue = tint ?: Color(0xFF4285F4)
+    val GoogleRed = tint ?: Color(0xFFEA4335)
+    val GoogleYellow = tint ?: Color(0xFFFBBC05)
+    val GoogleGreen = tint ?: Color(0xFF34A853)
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
@@ -193,7 +192,11 @@ fun GoogleMicIcon(modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun GoogleLensIcon(modifier: Modifier = Modifier) {
+fun GoogleLensIcon(modifier: Modifier = Modifier, tint: Color? = null) {
+    val GoogleBlue = tint ?: Color(0xFF4285F4)
+    val GoogleRed = tint ?: Color(0xFFEA4335)
+    val GoogleYellow = tint ?: Color(0xFFFBBC05)
+    val GoogleGreen = tint ?: Color(0xFF34A853)
     Canvas(modifier = modifier) {
         val w = size.width
         val inset = w * 0.08f
@@ -226,7 +229,11 @@ fun GoogleLensIcon(modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun GoogleAiSparkIcon(modifier: Modifier = Modifier) {
+fun GoogleAiSparkIcon(modifier: Modifier = Modifier, tint: Color? = null) {
+    val GoogleBlue = tint ?: Color(0xFF4285F4)
+    val GoogleRed = tint ?: Color(0xFFEA4335)
+    val GoogleYellow = tint ?: Color(0xFFFBBC05)
+    val GoogleGreen = tint ?: Color(0xFF34A853)
     Canvas(modifier = modifier) {
         val w = size.width
         val c = w / 2f
@@ -242,7 +249,7 @@ fun GoogleAiSparkIcon(modifier: Modifier = Modifier) {
         drawPath(
             path = big,
             brush = Brush.linearGradient(
-                colors = listOf(GoogleBlue, Color(0xFF9B72CB), GoogleRed),
+                colors = if (tint != null) listOf(tint, tint) else listOf(GoogleBlue, Color(0xFF9B72CB), GoogleRed),
                 start = Offset(0f, 0f),
                 end = Offset(w, w),
             ),

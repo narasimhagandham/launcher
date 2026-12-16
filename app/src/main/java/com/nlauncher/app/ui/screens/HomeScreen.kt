@@ -151,7 +151,7 @@ fun HomeScreen(
     val density = LocalDensity.current
     val haptics = LocalHapticFeedback.current
 
-    val hasFeedPage = settings.leftFeedMode != LeftFeedMode.OFF
+    val hasFeedPage = false
     val feedOffset = if (hasFeedPage) 1 else 0
     var extraEmptyPages by remember { mutableIntStateOf(0) }
     val maxHomePage = remember(homeItems, extraEmptyPages) {
@@ -428,7 +428,10 @@ fun HomeScreen(
                                         Box(
                                             modifier = Modifier
                                                 .offset(x = colWidth * hc, y = cellHeight * (hr - startRow))
-                                                .size(width = colWidth, height = cellHeight)
+                                                .size(
+                                                    width = colWidth * ((draggingItem as? HomeItem.Widget)?.spanX ?: 1),
+                                                    height = cellHeight * ((draggingItem as? HomeItem.Widget)?.spanY ?: 1),
+                                                )
                                                 .padding(4.dp)
                                                 .border(
                                                     width = 2.dp,
@@ -459,10 +462,19 @@ fun HomeScreen(
                                         modifier = Modifier
                                             .offset(x = xDp, y = yDp)
                                             .size(width = wDp, height = hDp)
+                                            .zIndex(if (draggingItem?.id == widget.id) 20f else 0f)
+                                            .graphicsLayer {
+                                                if (draggingItem?.id == widget.id) {
+                                                    translationX = dragPixelOffset.x
+                                                    translationY = dragPixelOffset.y
+                                                    scaleX = 1.03f
+                                                    scaleY = 1.03f
+                                                }
+                                            }
                                             .padding(4.dp)
                                             .clip(RoundedCornerShape(20.dp))
                                             // Observe long-press in the Initial pass so the widget view cannot swallow it
-                                            .pointerInput(widget.id) {
+                                            .pointerInput(widget.id, widget.row, widget.col, workspacePage) {
                                                 awaitEachGesture {
                                                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                                                     val pressed = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
@@ -477,15 +489,46 @@ fun HomeScreen(
                                                             if (moved > viewConfiguration.touchSlop) return@withTimeoutOrNull false
                                                         }
                                                     }
-                                                    if (pressed == null) {
-                                                        if (settings.lockHomeLayout) {
-                                                            Toast.makeText(context, "Home layout is locked", Toast.LENGTH_SHORT).show()
-                                                        } else {
-                                                            if (settings.hapticFeedback) {
-                                                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                            }
-                                                            activeWidgetMenu = widget
+                                                    if (pressed != null) return@awaitEachGesture
+                                                    if (settings.lockHomeLayout) {
+                                                        Toast.makeText(context, "Home layout is locked", Toast.LENGTH_SHORT).show()
+                                                        return@awaitEachGesture
+                                                    }
+                                                    if (settings.hapticFeedback) {
+                                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                    }
+                                                    draggingItem = widget
+                                                    dragPixelOffset = Offset.Zero
+                                                    var moved = false
+                                                    var totalOffset = Offset.Zero
+                                                    var lastPos = down.position
+                                                    while (true) {
+                                                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                                                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                                        change.consume()
+                                                        if (!change.pressed) break
+                                                        totalOffset += change.position - lastPos
+                                                        lastPos = change.position
+                                                        if (!moved && hypot(totalOffset.x.toDouble(), totalOffset.y.toDouble()) > 16.0) {
+                                                            moved = true
                                                         }
+                                                        if (moved) {
+                                                            dragPixelOffset = totalOffset
+                                                            val maxCol = (settings.gridColumns - widget.spanX).coerceAtLeast(0)
+                                                            val maxRow = (settings.gridRows - widget.spanY).coerceAtLeast(startRow)
+                                                            hoverTargetCell = (widget.row + (totalOffset.y / cellHeightPx).roundToInt())
+                                                                .coerceIn(startRow, maxRow) to
+                                                                (widget.col + (totalOffset.x / colWidthPx).roundToInt()).coerceIn(0, maxCol)
+                                                        }
+                                                    }
+                                                    val target = hoverTargetCell
+                                                    draggingItem = null
+                                                    dragPixelOffset = Offset.Zero
+                                                    hoverTargetCell = null
+                                                    if (!moved) {
+                                                        activeWidgetMenu = widget
+                                                    } else if (target != null && (target.first != widget.row || target.second != widget.col)) {
+                                                        onMoveHomeItem(widget.id, workspacePage, target.first, target.second)
                                                     }
                                                 }
                                             },
