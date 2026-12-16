@@ -1,7 +1,6 @@
 package com.nlauncher.app.ui
 
 import android.annotation.SuppressLint
-import android.appwidget.AppWidgetManager
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.ShortcutInfo
@@ -16,7 +15,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
-import androidx.fragment.app.FragmentActivity
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -34,6 +32,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.fragment.app.FragmentActivity
 import com.nlauncher.app.data.AppEntry
 import com.nlauncher.app.data.BottomSearchBarMode
 import com.nlauncher.app.data.HomeItem
@@ -52,10 +54,12 @@ class MainActivity : FragmentActivity() {
     private val vm: LauncherViewModel by viewModels()
     private var homePressSignal by mutableIntStateOf(0)
     private var closeOverlaysSignal by mutableIntStateOf(0)
+    private var pendingWidgetConfigure: Triple<Int, WidgetProviderItem, Int>? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        ensureSystemBarsVisible()
 
         setContent {
             val apps by vm.apps.collectAsState()
@@ -78,12 +82,34 @@ class MainActivity : FragmentActivity() {
             var activeFolderId by remember { mutableStateOf<String?>(null) }
             var popupTarget by remember { mutableStateOf<Pair<AppEntry, String?>?>(null) }
             var popupShortcuts by remember { mutableStateOf<List<ShortcutInfo>>(emptyList()) }
-            var movingItemId by remember { mutableStateOf<String?>(null) }
             var hiddenUnlocked by remember { mutableStateOf(false) }
 
             var pendingWidgetBind by remember { mutableStateOf<Pair<Int, WidgetProviderItem>?>(null) }
             var pendingWidgetTargetPage by remember { mutableIntStateOf(0) }
             var pendingBottomWidgetId by remember { mutableIntStateOf(-1) }
+
+            fun completeOrConfigureWidget(id: Int, provider: WidgetProviderItem, page: Int) {
+                val info = vm.widgetHost.getProviderInfo(id)
+                if (info?.configure != null) {
+                    pendingWidgetConfigure = Triple(id, provider, page)
+                    val launched = runCatching {
+                        vm.widgetHost.appWidgetHost.startAppWidgetConfigureActivityForResult(
+                            this@MainActivity,
+                            id,
+                            0,
+                            REQUEST_CONFIGURE_WIDGET,
+                            null,
+                        )
+                        true
+                    }.getOrDefault(false)
+                    if (!launched) {
+                        pendingWidgetConfigure = null
+                        vm.addWidgetToHome(id, provider, page)
+                    }
+                } else {
+                    vm.addWidgetToHome(id, provider, page)
+                }
+            }
 
             val widgetBindLauncher = rememberLauncherForActivityResult(
                 ActivityResultContracts.StartActivityForResult(),
@@ -92,7 +118,7 @@ class MainActivity : FragmentActivity() {
                 pendingWidgetBind = null
                 if (pending != null) {
                     if (result.resultCode == RESULT_OK) {
-                        vm.addWidgetToHome(pending.first, pending.second, pendingWidgetTargetPage)
+                        completeOrConfigureWidget(pending.first, pending.second, pendingWidgetTargetPage)
                     } else {
                         vm.widgetHost.deleteWidgetId(pending.first)
                     }
@@ -162,7 +188,6 @@ class MainActivity : FragmentActivity() {
                     showWidgetPickerForPage = null
                     activeFolderId = null
                     popupTarget = null
-                    movingItemId = null
                     hiddenUnlocked = false
                 }
             }
@@ -172,7 +197,7 @@ class MainActivity : FragmentActivity() {
                 popupShortcuts = if (target != null) vm.getShortcuts(target) else emptyList()
             }
 
-            BackHandler(enabled = showAppDrawer || showUniversalSearch || activeFolderId != null || movingItemId != null) {
+            BackHandler(enabled = showAppDrawer || showUniversalSearch || activeFolderId != null) {
                 when {
                     showUniversalSearch -> showUniversalSearch = false
                     showAppDrawer -> {
@@ -180,7 +205,6 @@ class MainActivity : FragmentActivity() {
                         hiddenUnlocked = false
                     }
                     activeFolderId != null -> activeFolderId = null
-                    movingItemId != null -> movingItemId = null
                 }
             }
 
@@ -197,7 +221,6 @@ class MainActivity : FragmentActivity() {
                 Box(modifier = Modifier.fillMaxSize()) {
                     HomeScreen(
                         apps = apps,
-                        suggestedApps = suggestedApps,
                         homeItems = homeItems,
                         dockSlots = dockSlots,
                         pinnedDockKeys = dockItems.map { it.key }.toSet(),
@@ -214,10 +237,12 @@ class MainActivity : FragmentActivity() {
                             popupTarget = entry to homeId
                         },
                         onOpenFolder = { folder -> activeFolderId = folder.id },
-                        movingItemId = movingItemId,
-                        onMovingItemChange = { movingItemId = it },
                         onMoveHomeItem = vm::moveHomeItem,
+                        onResizeWidget = vm::resizeWidget,
                         onRemoveHomeItem = vm::removeHomeItem,
+                        onToggleLockLayout = {
+                            vm.updateSettings { it.copy(lockHomeLayout = !it.lockHomeLayout) }
+                        },
                         onOpenAppDrawer = {
                             performHaptic()
                             showAppDrawer = true
@@ -366,16 +391,11 @@ class MainActivity : FragmentActivity() {
                             onOpenNotification = { pi -> runCatching { pi.send() } },
                             onClearNotifications = { vm.clearPackageNotifications(entry.packageName) },
                             onShortcutClick = { shortcut -> vm.launchShortcut(shortcut, entry) },
-                            onMoveOnHome = if (homeItemId != null) {
-                                {
-                                    movingItemId = homeItemId
-                                    showAppDrawer = false
-                                }
-                            } else {
-                                null
-                            },
+                            onMoveOnHome = null,
                             onPinOrRemoveHome = {
-                                if (homeItemId != null) {
+                                if (settings.lockHomeLayout) {
+                                    Toast.makeText(this@MainActivity, "Home layout is locked", Toast.LENGTH_SHORT).show()
+                                } else if (homeItemId != null) {
                                     vm.removeHomeItem(homeItemId)
                                 } else {
                                     val existing = homeItems.firstOrNull {
@@ -389,7 +409,9 @@ class MainActivity : FragmentActivity() {
                                 }
                             },
                             onPinOrRemoveDock = {
-                                if (vm.isPinnedToDock(entry)) {
+                                if (settings.lockHomeLayout) {
+                                    Toast.makeText(this@MainActivity, "Home layout is locked", Toast.LENGTH_SHORT).show()
+                                } else if (vm.isPinnedToDock(entry)) {
                                     vm.removeFromDock(entry)
                                 } else {
                                     vm.pinToDock(entry)
@@ -408,9 +430,13 @@ class MainActivity : FragmentActivity() {
                             providers = providers,
                             onDismiss = { showWidgetPickerForPage = null },
                             onSelectWidget = { provider ->
+                                if (settings.lockHomeLayout) {
+                                    Toast.makeText(this@MainActivity, "Unlock Home layout to add widgets", Toast.LENGTH_SHORT).show()
+                                    return@WidgetPickerSheet
+                                }
                                 val id = vm.widgetHost.allocateWidgetId()
                                 if (vm.widgetHost.tryBindWidget(id, provider)) {
-                                    vm.addWidgetToHome(id, provider, targetPage)
+                                    completeOrConfigureWidget(id, provider, targetPage)
                                 } else {
                                     pendingWidgetBind = id to provider
                                     pendingWidgetTargetPage = targetPage
@@ -424,10 +450,25 @@ class MainActivity : FragmentActivity() {
         }
     }
 
+    @Deprecated("Required by AppWidgetHost.startAppWidgetConfigureActivityForResult")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQUEST_CONFIGURE_WIDGET) {
+            val pending = pendingWidgetConfigure
+            pendingWidgetConfigure = null
+            if (pending != null) {
+                if (resultCode == RESULT_OK) {
+                    vm.addWidgetToHome(pending.first, pending.second, pending.third)
+                } else {
+                    vm.widgetHost.deleteWidgetId(pending.first)
+                }
+            }
+        }
+    }
+
     override fun onStart() {
         super.onStart()
         vm.widgetHost.startListening()
-        vm.refreshAtAGlance()
     }
 
     override fun onStop() {
@@ -437,7 +478,8 @@ class MainActivity : FragmentActivity() {
 
     override fun onResume() {
         super.onResume()
-        vm.refreshAll()
+        ensureSystemBarsVisible()
+        vm.onLauncherResumed()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -446,6 +488,13 @@ class MainActivity : FragmentActivity() {
             closeOverlaysSignal++
             homePressSignal++
         }
+    }
+
+    private fun ensureSystemBarsVisible() {
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        val controller = WindowInsetsControllerCompat(window, window.decorView)
+        controller.show(WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.navigationBars())
+        controller.isAppearanceLightStatusBars = false
     }
 
     private fun authenticateHiddenApps(onSuccess: () -> Unit) {
@@ -496,5 +545,9 @@ class MainActivity : FragmentActivity() {
         if (!expandedByReflection) {
             NLockAccessibilityService.getInstance()?.expandNotifications()
         }
+    }
+
+    companion object {
+        private const val REQUEST_CONFIGURE_WIDGET = 1099
     }
 }

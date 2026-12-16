@@ -72,6 +72,7 @@ fun FolderIconTile(
     themedIcons: Boolean,
     iconSize: Dp = 54.dp,
     showLabel: Boolean = true,
+    enableClick: Boolean = true,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -84,7 +85,13 @@ fun FolderIconTile(
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(16.dp))
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .let { base ->
+                if (enableClick) {
+                    base.combinedClickable(onClick = onClick, onLongClick = onLongClick)
+                } else {
+                    base
+                }
+            }
             .padding(vertical = 4.dp, horizontal = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {

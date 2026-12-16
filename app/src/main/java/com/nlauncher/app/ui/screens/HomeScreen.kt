@@ -5,16 +5,18 @@ import android.content.Intent
 import android.os.Bundle
 import android.provider.AlarmClock
 import android.provider.CalendarContract
-import android.provider.Settings
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
+import android.widget.Toast
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -25,6 +27,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -36,11 +39,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddCircleOutline
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.NotificationsActive
-import androidx.compose.material.icons.rounded.OpenWith
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material.icons.rounded.Widgets
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -56,18 +63,28 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.zIndex
 import com.nlauncher.app.data.AppEntry
 import com.nlauncher.app.data.AppIconAssets
 import com.nlauncher.app.data.AtAGlanceState
@@ -85,12 +102,13 @@ import com.nlauncher.app.ui.components.GoogleGLogo
 import com.nlauncher.app.ui.components.PixelGoogleSearchBar
 import com.nlauncher.app.ui.components.PixelSearchIntents
 import kotlinx.coroutines.launch
+import kotlin.math.hypot
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun HomeScreen(
     apps: List<AppEntry>,
-    suggestedApps: List<AppEntry>,
     homeItems: List<HomeItem>,
     dockSlots: List<AppEntry?>,
     pinnedDockKeys: Set<String>,
@@ -104,10 +122,10 @@ fun HomeScreen(
     onLaunchApp: (AppEntry) -> Unit,
     onLongPressApp: (AppEntry, String?) -> Unit,
     onOpenFolder: (HomeItem.Folder) -> Unit,
-    movingItemId: String?,
-    onMovingItemChange: (String?) -> Unit,
     onMoveHomeItem: (String, Int, Int, Int) -> Unit,
+    onResizeWidget: (String, Int, Int) -> Unit,
     onRemoveHomeItem: (String) -> Unit,
+    onToggleLockLayout: () -> Unit,
     onOpenAppDrawer: () -> Unit,
     onOpenUniversalSearch: () -> Unit,
     onExpandNotifications: () -> Unit,
@@ -124,8 +142,10 @@ fun HomeScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val haptics = LocalHapticFeedback.current
 
-    val hasFeedPage = settings.leftFeedMode == LeftFeedMode.GLANCE_FEED
+    val hasFeedPage = settings.leftFeedMode != LeftFeedMode.OFF
     val feedOffset = if (hasFeedPage) 1 else 0
     var extraEmptyPages by remember { mutableIntStateOf(0) }
     val maxHomePage = remember(homeItems, extraEmptyPages) {
@@ -145,9 +165,28 @@ fun HomeScreen(
         }
     }
 
+    // Launch Google Discover automatically when swiping right into page 0 in GOOGLE_DISCOVER mode
+    LaunchedEffect(pagerState.currentPage, pagerState.isScrollInProgress, settings.leftFeedMode) {
+        if (!pagerState.isScrollInProgress &&
+            settings.leftFeedMode == LeftFeedMode.GOOGLE_DISCOVER &&
+            pagerState.currentPage == 0
+        ) {
+            val launched = PixelSearchIntents.launchGoogleDiscover(context)
+            if (launched) {
+                pagerState.scrollToPage(feedOffset)
+            }
+        }
+    }
+
     var showHomeMenu by remember { mutableStateOf(false) }
     var showSearchBarMenu by remember { mutableStateOf(false) }
     var bannerDismissed by remember { mutableStateOf(false) }
+    var activeWidgetMenu by remember { mutableStateOf<HomeItem.Widget?>(null) }
+
+    // Active finger-drag state
+    var draggingItem by remember { mutableStateOf<HomeItem?>(null) }
+    var dragPixelOffset by remember { mutableStateOf(Offset.Zero) }
+    var hoverTargetCell by remember { mutableStateOf<Pair<Int, Int>?>(null) }
 
     val appMap = remember(apps) { apps.associateBy { it.key } }
     val appByPkg = remember(apps) { apps.groupBy { it.packageName }.mapValues { it.value.first() } }
@@ -163,6 +202,24 @@ fun HomeScreen(
             .fillMaxSize()
             .background(Color.Black.copy(alpha = settings.wallpaperDimScrim)),
     ) {
+        // Subtle top status bar contrast scrim so Time, Network, and Battery are always legible
+        if (!onFeedPage) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .align(Alignment.TopCenter)
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color.Black.copy(alpha = 0.34f),
+                                Color.Transparent,
+                            ),
+                        ),
+                    ),
+            )
+        }
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -209,40 +266,15 @@ fun HomeScreen(
                 }
             }
 
-            // Moving item mode bar
-            androidx.compose.animation.AnimatedVisibility(visible = movingItemId != null) {
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.tertiaryContainer,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 6.dp),
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-                    ) {
-                        Icon(Icons.Rounded.OpenWith, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Tap any cell to move (or drop onto an app to make a folder)",
-                            style = MaterialTheme.typography.labelMedium,
-                            modifier = Modifier.weight(1f),
-                        )
-                        TextButton(onClick = { onMovingItemChange(null) }) {
-                            Text("Cancel")
-                        }
-                    }
-                }
-            }
-
             // Main Workspace Pager
             HorizontalPager(
                 state = pagerState,
+                userScrollEnabled = draggingItem == null,
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .pointerInput(settings.swipeDownAction, settings.doubleTapToLock) {
+                    .pointerInput(settings.swipeDownAction, settings.doubleTapToLock, draggingItem) {
+                        if (draggingItem != null) return@pointerInput
                         var dragAccum = 0f
                         detectVerticalDragGestures(
                             onDragStart = { dragAccum = 0f },
@@ -265,23 +297,66 @@ fun HomeScreen(
                     },
             ) { pagerIndex ->
                 if (hasFeedPage && pagerIndex == 0) {
-                    GlanceFeedPage(
-                        atAGlance = atAGlance,
-                        suggestedApps = suggestedApps,
-                        badges = badges,
-                        badgeStyle = settings.notificationBadgeStyle,
-                        iconShape = settings.iconShape,
-                        themedIcons = settings.themedIcons,
-                        quickNote = quickNote,
-                        getAssets = getAssets,
-                        onQuickNoteChange = onQuickNoteChange,
-                        onRefreshWeather = onRefreshWeather,
-                        onOpenGoogleDiscover = { PixelSearchIntents.launchGoogleSearchApp(context) },
-                        onOpenNotificationsSettings = onOpenNotificationAccessSettings,
-                        listenerConnected = listenerConnected,
-                        onLaunchApp = onLaunchApp,
-                        onLongPressApp = { onLongPressApp(it, null) },
-                    )
+                    if (settings.leftFeedMode == LeftFeedMode.GOOGLE_DISCOVER) {
+                        // Google Discover launch bridge page
+                        Surface(
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+                            modifier = Modifier.fillMaxSize(),
+                        ) {
+                            Column(
+                                verticalArrangement = Arrangement.Center,
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(28.dp),
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Explore,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(54.dp),
+                                )
+                                Spacer(modifier = Modifier.height(14.dp))
+                                Text(
+                                    text = "Google Discover",
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = "Opening your Google feed...",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Spacer(modifier = Modifier.height(18.dp))
+                                Button(
+                                    onClick = {
+                                        if (!PixelSearchIntents.launchGoogleDiscover(context)) {
+                                            Toast.makeText(
+                                                context,
+                                                "Google App not found on device",
+                                                Toast.LENGTH_SHORT,
+                                            ).show()
+                                        }
+                                    },
+                                ) {
+                                    Text("Open Google Discover")
+                                }
+                            }
+                        }
+                    } else {
+                        GlanceFeedPage(
+                            atAGlance = atAGlance,
+                            badges = badges,
+                            settings = settings,
+                            quickNote = quickNote,
+                            onQuickNoteChange = onQuickNoteChange,
+                            onRefreshWeather = onRefreshWeather,
+                            onOpenGoogleDiscover = { PixelSearchIntents.launchGoogleDiscover(context) },
+                            onOpenNotificationsSettings = onOpenNotificationAccessSettings,
+                            listenerConnected = listenerConnected,
+                        )
+                    }
                 } else {
                     val workspacePage = pagerIndex - feedOffset
                     val pageItems = homeItems.filter { it.page == workspacePage }
@@ -326,140 +401,233 @@ fun HomeScreen(
                                     }
                                 },
                             )
-                            Spacer(modifier = Modifier.height(8.dp))
+                            Spacer(modifier = Modifier.height(6.dp))
                         }
 
-                        // Grid Area
+                        // Grid Area supporting Apps, Folders, Multi-Cell Widgets & Finger Drag-and-Drop
                         val startRow = if (workspacePage == 0 && settings.atAGlanceEnabled) 1 else 0
                         val visibleRows = (settings.gridRows - startRow).coerceAtLeast(3)
 
                         BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                            val colWidth = maxWidth / settings.gridColumns
                             val cellHeight = (maxHeight / visibleRows).coerceAtLeast(72.dp)
+                            val colWidthPx = with(density) { colWidth.toPx() }
+                            val cellHeightPx = with(density) { cellHeight.toPx() }
 
-                            Column(
-                                verticalArrangement = Arrangement.SpaceBetween,
-                                modifier = Modifier.fillMaxSize(),
-                            ) {
-                                for (r in startRow until settings.gridRows) {
-                                    Row(
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            Box(modifier = Modifier.fillMaxSize()) {
+                                // Hover cell highlight during drag
+                                hoverTargetCell?.let { (hr, hc) ->
+                                    if (draggingItem != null && hr in startRow until settings.gridRows && hc in 0 until settings.gridColumns) {
+                                        Box(
+                                            modifier = Modifier
+                                                .offset(x = colWidth * hc, y = cellHeight * (hr - startRow))
+                                                .size(width = colWidth, height = cellHeight)
+                                                .padding(4.dp)
+                                                .border(
+                                                    width = 2.dp,
+                                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.8f),
+                                                    shape = RoundedCornerShape(18.dp),
+                                                )
+                                                .background(
+                                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+                                                    RoundedCornerShape(18.dp),
+                                                ),
+                                        )
+                                    }
+                                }
+
+                                // 1. Render Multi-Cell Android Widgets
+                                pageItems.filterIsInstance<HomeItem.Widget>().forEach { widget ->
+                                    val wDp = colWidth * widget.spanX
+                                    val hDp = cellHeight * widget.spanY
+                                    val xDp = colWidth * widget.col
+                                    val yDp = cellHeight * (widget.row - startRow).coerceAtLeast(0)
+                                    val widthInt = wDp.value.roundToInt().coerceAtLeast(60)
+                                    val heightInt = hDp.value.roundToInt().coerceAtLeast(60)
+
+                                    Surface(
+                                        shape = RoundedCornerShape(20.dp),
+                                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.25f),
                                         modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(cellHeight),
+                                            .offset(x = xDp, y = yDp)
+                                            .size(width = wDp, height = hDp)
+                                            .padding(4.dp)
+                                            .combinedClickable(
+                                                onClick = {},
+                                                onLongClick = {
+                                                    if (!settings.lockHomeLayout) {
+                                                        activeWidgetMenu = widget
+                                                    } else {
+                                                        Toast.makeText(context, "Home layout is locked", Toast.LENGTH_SHORT).show()
+                                                    }
+                                                },
+                                            ),
                                     ) {
-                                        for (c in 0 until settings.gridColumns) {
-                                            val item = pageItems.firstOrNull { it.row == r && it.col == c }
-                                            Box(
-                                                contentAlignment = Alignment.TopCenter,
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .height(cellHeight)
-                                                    .let { base ->
-                                                        if (movingItemId != null) {
-                                                            base
-                                                                .clip(RoundedCornerShape(16.dp))
-                                                                .border(
-                                                                    1.dp,
-                                                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
-                                                                    RoundedCornerShape(16.dp),
-                                                                )
-                                                                .clickable {
-                                                                    val id = movingItemId ?: return@clickable
-                                                                    onMoveHomeItem(id, workspacePage, r, c)
-                                                                    onMovingItemChange(null)
-                                                                }
-                                                        } else {
-                                                            base
-                                                        }
-                                                    },
-                                            ) {
-                                                when (item) {
-                                                    is HomeItem.App -> {
-                                                        val entry = resolveApp(item.appRef.packageName, item.appRef.key)
-                                                        if (entry != null && entry.packageName !in settings.hiddenPackages) {
-                                                            AppIconTile(
-                                                                app = entry,
-                                                                assets = getAssets(entry),
-                                                                notificationCount = badges[entry.packageName]?.count ?: 0,
-                                                                badgeStyle = settings.notificationBadgeStyle,
-                                                                iconShape = settings.iconShape,
-                                                                themedIcons = settings.themedIcons,
-                                                                iconSize = (54f * settings.iconScale).dp,
-                                                                showLabel = settings.showHomeLabels,
-                                                                allowLongNames = false,
-                                                                onWallpaper = true,
-                                                                onClick = {
-                                                                    if (movingItemId != null) {
-                                                                        onMoveHomeItem(movingItemId, workspacePage, r, c)
-                                                                        onMovingItemChange(null)
-                                                                    } else {
-                                                                        onLaunchApp(entry)
-                                                                    }
-                                                                },
-                                                                onLongClick = {
-                                                                    if (movingItemId == null) {
-                                                                        onLongPressApp(entry, item.id)
-                                                                    }
-                                                                },
-                                                                modifier = Modifier.fillMaxWidth(),
-                                                            )
-                                                        }
-                                                    }
+                                        AndroidView(
+                                            factory = { ctx ->
+                                                (widgetHost.createHostView(ctx, widget.appWidgetId)
+                                                    ?: AppWidgetHostView(ctx)).apply {
+                                                    updateAppWidgetSize(Bundle(), widthInt, heightInt, widthInt, heightInt)
+                                                }
+                                            },
+                                            update = { view ->
+                                                view.updateAppWidgetSize(Bundle(), widthInt, heightInt, widthInt, heightInt)
+                                            },
+                                            modifier = Modifier.fillMaxSize(),
+                                        )
+                                    }
+                                }
 
-                                                    is HomeItem.Folder -> {
-                                                        val resolved = item.items.mapNotNull { ref ->
-                                                            resolveApp(ref.packageName, ref.key)
-                                                        }.filter { it.packageName !in settings.hiddenPackages }
-                                                        val totalBadge = resolved.sumOf { badges[it.packageName]?.count ?: 0 }
-                                                        FolderIconTile(
-                                                            folder = item,
-                                                            resolvedApps = resolved,
-                                                            getAssets = getAssets,
-                                                            totalNotificationCount = totalBadge,
-                                                            badgeStyle = settings.notificationBadgeStyle,
-                                                            iconShape = settings.iconShape,
-                                                            themedIcons = settings.themedIcons,
-                                                            iconSize = (54f * settings.iconScale).dp,
-                                                            showLabel = settings.showHomeLabels,
-                                                            onClick = {
-                                                                if (movingItemId != null) {
-                                                                    onMoveHomeItem(movingItemId, workspacePage, r, c)
-                                                                    onMovingItemChange(null)
-                                                                } else {
-                                                                    onOpenFolder(item)
-                                                                }
-                                                            },
-                                                            onLongClick = { onMovingItemChange(item.id) },
-                                                            modifier = Modifier.fillMaxWidth(),
-                                                        )
-                                                    }
+                                // 2. Render App & Folder Items with direct finger drag-and-drop
+                                pageItems.filter { it !is HomeItem.Widget }.forEach { item ->
+                                    val isDraggingThis = draggingItem?.id == item.id
+                                    val baseX = colWidth * item.col
+                                    val baseY = cellHeight * (item.row - startRow).coerceAtLeast(0)
+                                    val currentLocked by rememberUpdatedState(settings.lockHomeLayout)
+                                    val currentStartRow by rememberUpdatedState(startRow)
+                                    val currentRows by rememberUpdatedState(settings.gridRows)
+                                    val currentCols by rememberUpdatedState(settings.gridColumns)
 
-                                                    is HomeItem.Widget -> {
-                                                        // Rendered in widget strip below or inline compact preview
-                                                        Surface(
-                                                            shape = RoundedCornerShape(16.dp),
-                                                            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.8f),
-                                                            modifier = Modifier
-                                                                .fillMaxSize()
-                                                                .padding(2.dp)
-                                                                .combinedClickable(
-                                                                    onClick = {},
-                                                                    onLongClick = { onRemoveHomeItem(item.id) },
-                                                                ),
-                                                        ) {
-                                                            AndroidView(
-                                                                factory = { ctx ->
-                                                                    widgetHost.createHostView(ctx, item.appWidgetId)
-                                                                        ?: AppWidgetHostView(ctx)
-                                                                },
-                                                                modifier = Modifier.fillMaxSize(),
-                                                            )
-                                                        }
-                                                    }
-
-                                                    null -> Unit
+                                    Box(
+                                        contentAlignment = Alignment.TopCenter,
+                                        modifier = Modifier
+                                            .offset(x = baseX, y = baseY)
+                                            .size(width = colWidth, height = cellHeight)
+                                            .zIndex(if (isDraggingThis) 20f else 1f)
+                                            .graphicsLayer {
+                                                if (isDraggingThis) {
+                                                    translationX = dragPixelOffset.x
+                                                    translationY = dragPixelOffset.y
+                                                    scaleX = 1.14f
+                                                    scaleY = 1.14f
                                                 }
                                             }
+                                            .pointerInput(item.id, item.row, item.col, workspacePage) {
+                                                awaitEachGesture {
+                                                    val down = awaitFirstDown(requireUnconsumed = false)
+                                                    val longPress = awaitLongPressOrCancellation(down.id)
+                                                    if (longPress == null) {
+                                                        val change = currentEvent.changes.firstOrNull { it.id == down.id }
+                                                        val movedDist = if (change != null) {
+                                                            hypot(
+                                                                (change.position.x - down.position.x).toDouble(),
+                                                                (change.position.y - down.position.y).toDouble(),
+                                                            )
+                                                        } else {
+                                                            Double.MAX_VALUE
+                                                        }
+                                                        if (change != null && !change.pressed && movedDist < viewConfiguration.touchSlop) {
+                                                            when (item) {
+                                                                is HomeItem.App -> {
+                                                                    resolveApp(item.appRef.packageName, item.appRef.key)?.let(onLaunchApp)
+                                                                }
+                                                                is HomeItem.Folder -> onOpenFolder(item)
+                                                                is HomeItem.Widget -> Unit
+                                                            }
+                                                        }
+                                                    } else {
+                                                        if (settings.hapticFeedback) {
+                                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                        }
+                                                        if (currentLocked) {
+                                                            if (item is HomeItem.App) {
+                                                                resolveApp(item.appRef.packageName, item.appRef.key)?.let {
+                                                                    onLongPressApp(it, item.id)
+                                                                }
+                                                            } else {
+                                                                Toast.makeText(context, "Home layout is locked", Toast.LENGTH_SHORT).show()
+                                                            }
+                                                            return@awaitEachGesture
+                                                        }
+
+                                                        var moved = false
+                                                        var totalOffset = Offset.Zero
+                                                        drag(longPress.id) { change ->
+                                                            val delta = change.positionChange()
+                                                            totalOffset += delta
+                                                            if (!moved && hypot(totalOffset.x.toDouble(), totalOffset.y.toDouble()) > 16.0) {
+                                                                moved = true
+                                                                draggingItem = item
+                                                            }
+                                                            if (moved) {
+                                                                change.consume()
+                                                                dragPixelOffset = totalOffset
+                                                                val targetCol = (item.col + (totalOffset.x / colWidthPx).roundToInt())
+                                                                    .coerceIn(0, currentCols - 1)
+                                                                val targetRow = (item.row + (totalOffset.y / cellHeightPx).roundToInt())
+                                                                    .coerceIn(currentStartRow, currentRows - 1)
+                                                                hoverTargetCell = targetRow to targetCol
+                                                            }
+                                                        }
+
+                                                        if (moved) {
+                                                            val target = hoverTargetCell
+                                                            draggingItem = null
+                                                            dragPixelOffset = Offset.Zero
+                                                            hoverTargetCell = null
+                                                            if (target != null && (target.first != item.row || target.second != item.col)) {
+                                                                onMoveHomeItem(item.id, workspacePage, target.first, target.second)
+                                                            }
+                                                        } else {
+                                                            draggingItem = null
+                                                            dragPixelOffset = Offset.Zero
+                                                            hoverTargetCell = null
+                                                            if (item is HomeItem.App) {
+                                                                resolveApp(item.appRef.packageName, item.appRef.key)?.let {
+                                                                    onLongPressApp(it, item.id)
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            },
+                                    ) {
+                                        when (item) {
+                                            is HomeItem.App -> {
+                                                val entry = resolveApp(item.appRef.packageName, item.appRef.key)
+                                                if (entry != null && entry.packageName !in settings.hiddenPackages) {
+                                                    AppIconTile(
+                                                        app = entry,
+                                                        assets = getAssets(entry),
+                                                        notificationCount = badges[entry.packageName]?.count ?: 0,
+                                                        badgeStyle = settings.notificationBadgeStyle,
+                                                        iconShape = settings.iconShape,
+                                                        themedIcons = settings.themedIcons,
+                                                        iconSize = (54f * settings.iconScale).dp,
+                                                        showLabel = settings.showHomeLabels,
+                                                        allowLongNames = false,
+                                                        onWallpaper = true,
+                                                        enableClick = false,
+                                                        onClick = {},
+                                                        onLongClick = {},
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                    )
+                                                }
+                                            }
+
+                                            is HomeItem.Folder -> {
+                                                val resolved = item.items.mapNotNull { ref ->
+                                                    resolveApp(ref.packageName, ref.key)
+                                                }.filter { it.packageName !in settings.hiddenPackages }
+                                                val totalBadge = resolved.sumOf { badges[it.packageName]?.count ?: 0 }
+                                                FolderIconTile(
+                                                    folder = item,
+                                                    resolvedApps = resolved,
+                                                    getAssets = getAssets,
+                                                    totalNotificationCount = totalBadge,
+                                                    badgeStyle = settings.notificationBadgeStyle,
+                                                    iconShape = settings.iconShape,
+                                                    themedIcons = settings.themedIcons,
+                                                    iconSize = (54f * settings.iconScale).dp,
+                                                    showLabel = settings.showHomeLabels,
+                                                    enableClick = false,
+                                                    onClick = {},
+                                                    onLongClick = {},
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                )
+                                            }
+
+                                            is HomeItem.Widget -> Unit
                                         }
                                     }
                                 }
@@ -469,9 +637,8 @@ fun HomeScreen(
                 }
             }
 
-            // Bottom Dock + Persistent Pixel Google Search Bar (hidden on Glance Feed page)
+            // Bottom Dock + Persistent Pixel Google Search Bar (hidden on Feed page)
             if (!onFeedPage) {
-                // Workspace Page Indicator Dots
                 if (maxHomePage > 0) {
                     Row(
                         horizontalArrangement = Arrangement.Center,
@@ -495,29 +662,13 @@ fun HomeScreen(
                     }
                 }
 
-                // Pixel Dock (with optional Material 3 frosted glass container)
-                val dockModifier = if (settings.frostedDockPill) {
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 4.dp)
-                        .clip(RoundedCornerShape(28.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.46f))
-                        .border(
-                            1.dp,
-                            Color.White.copy(alpha = 0.20f),
-                            RoundedCornerShape(28.dp),
-                        )
-                        .padding(horizontal = 8.dp, vertical = 8.dp)
-                } else {
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 4.dp)
-                }
-
+                // Clean Pixel Dock (no background container/style)
                 Row(
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = dockModifier,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
                 ) {
                     dockSlots.forEach { slotApp ->
                         Box(
@@ -553,6 +704,7 @@ fun HomeScreen(
                     BottomSearchBarMode.MATERIAL_PIXEL -> {
                         Spacer(modifier = Modifier.height(6.dp))
                         PixelGoogleSearchBar(
+                            onGoogleLogoClick = { PixelSearchIntents.launchGoogleSearchApp(context) },
                             onBarClick = {
                                 if (settings.searchBarAction.name == "GOOGLE_APP") {
                                     PixelSearchIntents.launchGoogleSearchApp(context)
@@ -561,6 +713,7 @@ fun HomeScreen(
                                 }
                             },
                             onBarLongClick = { showSearchBarMenu = true },
+                            onAiSearchClick = { PixelSearchIntents.launchGoogleAiSearch(context) },
                             onVoiceClick = { PixelSearchIntents.launchVoiceSearch(context) },
                             onLensClick = { PixelSearchIntents.launchGoogleLens(context) },
                             modifier = Modifier
@@ -592,8 +745,7 @@ fun HomeScreen(
                                     factory = { ctx ->
                                         (widgetHost.createHostView(ctx, settings.bottomSearchWidgetId)
                                             ?: AppWidgetHostView(ctx)).apply {
-                                            val opts = Bundle()
-                                            updateAppWidgetSize(opts, 340, 56, 400, 64)
+                                            updateAppWidgetSize(Bundle(), 340, 56, 400, 64)
                                         }
                                     },
                                     update = { view ->
@@ -643,6 +795,50 @@ fun HomeScreen(
         }
     }
 
+    // Widget Resize / Remove Dialog
+    activeWidgetMenu?.let { widget ->
+        AlertDialog(
+            onDismissRequest = { activeWidgetMenu = null },
+            title = { Text("Widget options") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Size: ${widget.spanX} × ${widget.spanY}")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = {
+                            onResizeWidget(widget.id, widget.spanX + 1, widget.spanY)
+                            activeWidgetMenu = null
+                        }) { Text("Wider") }
+                        Button(onClick = {
+                            onResizeWidget(widget.id, (widget.spanX - 1).coerceAtLeast(1), widget.spanY)
+                            activeWidgetMenu = null
+                        }) { Text("Narrower") }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = {
+                            onResizeWidget(widget.id, widget.spanX, widget.spanY + 1)
+                            activeWidgetMenu = null
+                        }) { Text("Taller") }
+                        Button(onClick = {
+                            onResizeWidget(widget.id, widget.spanX, (widget.spanY - 1).coerceAtLeast(1))
+                            activeWidgetMenu = null
+                        }) { Text("Shorter") }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    onRemoveHomeItem(widget.id)
+                    activeWidgetMenu = null
+                }) {
+                    Text("Remove", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { activeWidgetMenu = null }) { Text("Close") }
+            },
+        )
+    }
+
     if (showSearchBarMenu) {
         ModalBottomSheet(
             onDismissRequest = { showSearchBarMenu = false },
@@ -665,7 +861,7 @@ fun HomeScreen(
                 HomeMenuRow(
                     icon = Icons.Rounded.Settings,
                     title = "Material 3 Pixel Bar",
-                    subtitle = "N Universal Search, Voice & Google Lens",
+                    subtitle = "Google G, Universal Search, AI, Voice & Lens",
                     onClick = {
                         showSearchBarMenu = false
                         onSwitchBottomSearchMode(BottomSearchBarMode.MATERIAL_PIXEL)
@@ -685,7 +881,6 @@ fun HomeScreen(
         }
     }
 
-    // Long-press empty Home Space -> Pixel Home Options Sheet
     if (showHomeMenu) {
         ModalBottomSheet(
             onDismissRequest = { showHomeMenu = false },
@@ -734,9 +929,18 @@ fun HomeScreen(
                     },
                 )
                 HomeMenuRow(
+                    icon = if (settings.lockHomeLayout) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
+                    title = if (settings.lockHomeLayout) "Unlock Home screen layout" else "Lock Home screen layout",
+                    subtitle = if (settings.lockHomeLayout) "Allow dragging & removing icons" else "Prevent accidental icon or widget moves",
+                    onClick = {
+                        showHomeMenu = false
+                        onToggleLockLayout()
+                    },
+                )
+                HomeMenuRow(
                     icon = Icons.Rounded.Settings,
                     title = "Home settings",
-                    subtitle = "Grid, badges, At a Glance, search bar & gestures",
+                    subtitle = "Grid, badges, search apps, feed & gestures",
                     onClick = {
                         showHomeMenu = false
                         onOpenSettings()

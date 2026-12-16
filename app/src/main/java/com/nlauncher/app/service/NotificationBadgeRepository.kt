@@ -4,9 +4,16 @@ import android.app.Notification
 import android.app.PendingIntent
 import com.nlauncher.app.data.NotificationPreview
 import com.nlauncher.app.data.PackageNotificationInfo
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import java.util.concurrent.ConcurrentHashMap
 
 data class RawNotificationRecord(
     val key: String,
@@ -25,7 +32,7 @@ object NotificationBadgeAggregator {
     /**
      * Computes accurate per-package unread notification counts and previews.
      * - Drops group-summary rows when child notifications exist in the same group so counts aren't inflated.
-     * - Uses `notification.number` when > 0 (e.g. messaging apps setting unread message count), otherwise 1 per active notification.
+     * - Uses `notification.number` when > 1, otherwise 1 per active notification.
      */
     fun aggregate(
         records: List<RawNotificationRecord>,
@@ -37,7 +44,6 @@ object NotificationBadgeAggregator {
         }
         if (filtered.isEmpty()) return emptyMap()
 
-        // Track groups that have at least one non-summary child notification
         val groupsWithChildren = filtered
             .filter { !it.isGroupSummary && it.groupKey.isNotBlank() }
             .map { "${it.packageName}|${it.groupKey}" }
@@ -86,7 +92,10 @@ object NotificationBadgeAggregator {
 }
 
 class NotificationBadgeRepository {
-    private val _rawRecords = MutableStateFlow<List<RawNotificationRecord>>(emptyList())
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val recordMap = ConcurrentHashMap<String, RawNotificationRecord>()
+    private var recomputeJob: Job? = null
+
     private val _listenerConnected = MutableStateFlow(false)
     private val _includeOngoing = MutableStateFlow(false)
     private val _badges = MutableStateFlow<Map<String, PackageNotificationInfo>>(emptyMap())
@@ -100,7 +109,7 @@ class NotificationBadgeRepository {
     fun setListenerConnected(connected: Boolean) {
         _listenerConnected.value = connected
         if (!connected) {
-            _rawRecords.value = emptyList()
+            recordMap.clear()
             _badges.value = emptyMap()
         }
     }
@@ -108,13 +117,37 @@ class NotificationBadgeRepository {
     fun setIncludeOngoing(include: Boolean) {
         if (_includeOngoing.value != include) {
             _includeOngoing.value = include
-            recompute()
+            recomputeNow()
         }
     }
 
-    fun updateAll(records: List<RawNotificationRecord>) {
-        _rawRecords.value = records
-        recompute()
+    fun replaceAll(records: List<RawNotificationRecord>) {
+        recordMap.clear()
+        for (rec in records) {
+            if (rec.packageName !in IGNORED_PACKAGES) {
+                recordMap[rec.key] = rec
+            }
+        }
+        recomputeNow()
+    }
+
+    fun upsertRecord(record: RawNotificationRecord) {
+        if (record.packageName in IGNORED_PACKAGES) return
+        if (!_includeOngoing.value && record.isOngoing) {
+            // Skip ongoing progress/media ticks unless previously tracked
+            if (recordMap.remove(record.key) != null) {
+                scheduleRecompute()
+            }
+            return
+        }
+        recordMap[record.key] = record
+        scheduleRecompute()
+    }
+
+    fun removeByKey(key: String) {
+        if (recordMap.remove(key) != null) {
+            scheduleRecompute()
+        }
     }
 
     fun dismissNotification(key: String) {
@@ -125,12 +158,24 @@ class NotificationBadgeRepository {
         onClearPackage?.invoke(packageName)
     }
 
-    private fun recompute() {
+    private fun scheduleRecompute() {
+        recomputeJob?.cancel()
+        recomputeJob = scope.launch {
+            delay(150L)
+            recomputeNow()
+        }
+    }
+
+    private fun recomputeNow() {
         _badges.value = NotificationBadgeAggregator.aggregate(
-            records = _rawRecords.value,
+            records = recordMap.values.toList(),
             includeOngoing = _includeOngoing.value,
-            ignoredPackages = setOf("com.nlauncher.app", "android"),
+            ignoredPackages = IGNORED_PACKAGES,
         )
+    }
+
+    companion object {
+        private val IGNORED_PACKAGES = setOf("com.nlauncher.app", "android")
     }
 }
 

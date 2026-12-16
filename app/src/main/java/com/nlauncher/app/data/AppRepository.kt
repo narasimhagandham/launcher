@@ -48,6 +48,10 @@ class AppRepository(private val context: Context) {
     val apps: StateFlow<List<AppEntry>> = _apps.asStateFlow()
 
     private val iconCache = ConcurrentHashMap<String, AppIconAssets>()
+    @Volatile
+    private var cachedUsageScores: Map<String, Long> = emptyMap()
+    @Volatile
+    private var lastUsageQueryMs: Long = 0L
 
     private val callback = object : LauncherApps.Callback() {
         override fun onPackageRemoved(packageName: String, user: UserHandle) {
@@ -107,9 +111,6 @@ class AppRepository(private val context: Context) {
                 val cls = info.componentName.className
                 val label = info.label?.toString()?.trim().takeUnless { it.isNullOrBlank() } ?: pkg
                 val category = mapCategory(info.applicationInfo, pkg)
-                val installTime = runCatching {
-                    packageManager.getPackageInfo(pkg, 0).firstInstallTime
-                }.getOrDefault(0L)
 
                 val entry = AppEntry(
                     packageName = pkg,
@@ -119,15 +120,9 @@ class AppRepository(private val context: Context) {
                     profileSerial = serial,
                     isWorkProfile = isWork,
                     userHandle = profile,
-                    installTime = installTime,
+                    installTime = 0L,
                 )
                 list.add(entry)
-                if (!iconCache.containsKey(entry.key)) {
-                    runCatching {
-                        val drawable = info.getBadgedIcon(0)
-                        iconCache[entry.key] = extractIconAssets(drawable)
-                    }
-                }
             }
         }
         return list.sortedWith(compareBy<AppEntry> { it.isWorkProfile }.thenBy { it.label.lowercase() })
@@ -297,15 +292,21 @@ class AppRepository(private val context: Context) {
     }
 
     private fun queryRecentUsageScores(): Map<String, Long> {
+        val now = System.currentTimeMillis()
+        if (now - lastUsageQueryMs < 15 * 60_000L && cachedUsageScores.isNotEmpty()) {
+            return cachedUsageScores
+        }
         val usm = context.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager ?: return emptyMap()
-        val end = System.currentTimeMillis()
-        val start = end - 7L * 24L * 60L * 60L * 1000L
-        return runCatching {
-            val stats = usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, start, end).orEmpty()
+        val start = now - 7L * 24L * 60L * 60L * 1000L
+        val computed = runCatching {
+            val stats = usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, start, now).orEmpty()
             stats.groupBy { it.packageName }.mapValues { (_, list) ->
                 list.sumOf { it.totalTimeInForeground / 60_000L }.coerceAtMost(500L)
             }
         }.getOrDefault(emptyMap())
+        cachedUsageScores = computed
+        lastUsageQueryMs = now
+        return computed
     }
 
     private fun clearCacheForPackage(packageName: String) {

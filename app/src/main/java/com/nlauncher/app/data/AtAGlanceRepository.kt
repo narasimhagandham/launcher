@@ -35,11 +35,19 @@ class AtAGlanceRepository(private val context: Context) {
     private val _state = MutableStateFlow(AtAGlanceState(dateLine = formatCurrentDate()))
     val state: StateFlow<AtAGlanceState> = _state.asStateFlow()
 
+    private var lastRefreshMs = 0L
     private var lastWeatherFetchMs = 0L
     private var lastCityQuery = ""
     private var lastCelsius = true
 
     fun refresh(settings: LauncherSettings, forceWeather: Boolean = false) {
+        if (!settings.atAGlanceEnabled && !forceWeather) return
+        val now = System.currentTimeMillis()
+        if (!forceWeather && now - lastRefreshMs < 60_000L && _state.value.dateLine.isNotEmpty()) {
+            return
+        }
+        lastRefreshMs = now
+
         scope.launch {
             val dateLine = formatCurrentDate()
             val (batteryPct, isCharging) = readBattery()
@@ -63,10 +71,10 @@ class AtAGlanceRepository(private val context: Context) {
                 return@launch
             }
 
-            val now = System.currentTimeMillis()
+            val reqNow = System.currentTimeMillis()
             val cityChanged = settings.customWeatherCity.trim() != lastCityQuery
             val unitChanged = settings.weatherUnitCelsius != lastCelsius
-            if (forceWeather || cityChanged || unitChanged || now - lastWeatherFetchMs > 30 * 60_000L || current.weatherTempText == null) {
+            if (forceWeather || cityChanged || unitChanged || reqNow - lastWeatherFetchMs > 60 * 60_000L || current.weatherTempText == null) {
                 fetchWeather(settings.customWeatherCity.trim(), settings.weatherUnitCelsius)
             }
         }

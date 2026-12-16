@@ -52,4 +52,13 @@ class SearchEngineTest {
         assertFalse(ContactSearchRepository.isPhoneNumberQuery("whatsapp"))
         assertEquals("+919876543210", ContactSearchRepository.normalizePhone("+91 (987) 654-3210"))
     }
+
+    @Test
+    fun universalSearchProviders_includesRapidoAndCoreApps() {
+        val ids = SearchEngine.universalSearchAppProviders.map { it.id }.toSet()
+        assertTrue("rapido" in ids)
+        assertTrue("google" in ids)
+        assertTrue("maps" in ids)
+        assertTrue("youtube" in ids)
+    }
 }

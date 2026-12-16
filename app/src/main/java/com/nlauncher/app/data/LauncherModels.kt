@@ -73,11 +73,12 @@ data class LauncherSettings(
     val gridRows: Int = 5,
     val dockCount: Int = 5,
     val dockSuggestions: Boolean = true,
-    val frostedDockPill: Boolean = true,
+    val lockHomeLayout: Boolean = false,
     val showBottomSearchBar: Boolean = true,
     val bottomSearchBarMode: BottomSearchBarMode = BottomSearchBarMode.MATERIAL_PIXEL,
     val bottomSearchWidgetId: Int = -1,
     val searchBarAction: SearchBarAction = SearchBarAction.UNIVERSAL_SEARCH,
+    val enabledSearchApps: Set<String> = DEFAULT_ENABLED_SEARCH_APPS,
     val atAGlanceEnabled: Boolean = true,
     val atAGlanceWeather: Boolean = true,
     val atAGlanceCalendar: Boolean = true,
@@ -85,6 +86,11 @@ data class LauncherSettings(
     val weatherUnitCelsius: Boolean = true,
     val customWeatherCity: String = "",
     val leftFeedMode: LeftFeedMode = LeftFeedMode.GLANCE_FEED,
+    val feedShowWeather: Boolean = true,
+    val feedShowNotifications: Boolean = true,
+    val feedShowQuickNotes: Boolean = true,
+    val feedShowDeviceControls: Boolean = true,
+    val feedShowSystemStorage: Boolean = true,
     val notificationBadgeStyle: BadgeStyle = BadgeStyle.COUNT,
     val countOngoingNotifications: Boolean = false,
     val showNotificationPreviewsInPopup: Boolean = true,
@@ -99,7 +105,17 @@ data class LauncherSettings(
     val wallpaperDimScrim: Float = 0.08f,
     val hiddenPackages: Set<String> = emptySet(),
     val protectHiddenWithBiometric: Boolean = true,
-)
+) {
+    companion object {
+        val DEFAULT_ENABLED_SEARCH_APPS = setOf(
+            "google",
+            "rapido",
+            "youtube",
+            "maps",
+            "playstore",
+        )
+    }
+}
 
 data class AppRef(
     val packageName: String,

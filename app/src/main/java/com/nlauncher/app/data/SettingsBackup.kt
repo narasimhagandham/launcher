@@ -44,11 +44,12 @@ object SettingsBackup {
         put("gridRows", s.gridRows)
         put("dockCount", s.dockCount)
         put("dockSuggestions", s.dockSuggestions)
-        put("frostedDockPill", s.frostedDockPill)
+        put("lockHomeLayout", s.lockHomeLayout)
         put("showBottomSearchBar", s.showBottomSearchBar)
         put("bottomSearchBarMode", s.bottomSearchBarMode.name)
         put("bottomSearchWidgetId", s.bottomSearchWidgetId)
         put("searchBarAction", s.searchBarAction.name)
+        put("enabledSearchApps", JSONArray(s.enabledSearchApps.sorted()))
         put("atAGlanceEnabled", s.atAGlanceEnabled)
         put("atAGlanceWeather", s.atAGlanceWeather)
         put("atAGlanceCalendar", s.atAGlanceCalendar)
@@ -56,6 +57,11 @@ object SettingsBackup {
         put("weatherUnitCelsius", s.weatherUnitCelsius)
         put("customWeatherCity", s.customWeatherCity)
         put("leftFeedMode", s.leftFeedMode.name)
+        put("feedShowWeather", s.feedShowWeather)
+        put("feedShowNotifications", s.feedShowNotifications)
+        put("feedShowQuickNotes", s.feedShowQuickNotes)
+        put("feedShowDeviceControls", s.feedShowDeviceControls)
+        put("feedShowSystemStorage", s.feedShowSystemStorage)
         put("notificationBadgeStyle", s.notificationBadgeStyle.name)
         put("countOngoingNotifications", s.countOngoingNotifications)
         put("showNotificationPreviewsInPopup", s.showNotificationPreviewsInPopup)
@@ -80,6 +86,16 @@ object SettingsBackup {
                 arr.optString(i).takeIf { it.isNotBlank() }?.let(hidden::add)
             }
         }
+        val searchAppsArr = obj.optJSONArray("enabledSearchApps")
+        val enabledSearchApps = if (searchAppsArr != null) {
+            buildSet {
+                for (i in 0 until searchAppsArr.length()) {
+                    searchAppsArr.optString(i).takeIf { it.isNotBlank() }?.let(::add)
+                }
+            }
+        } else {
+            defaults.enabledSearchApps
+        }
         return LauncherSettings(
             themeMode = enumOrDefault(obj.optString("themeMode"), defaults.themeMode),
             dynamicColor = obj.optBoolean("dynamicColor", defaults.dynamicColor),
@@ -91,7 +107,7 @@ object SettingsBackup {
             gridRows = obj.optInt("gridRows", defaults.gridRows).coerceIn(4, 7),
             dockCount = obj.optInt("dockCount", defaults.dockCount).coerceIn(4, 5),
             dockSuggestions = obj.optBoolean("dockSuggestions", defaults.dockSuggestions),
-            frostedDockPill = obj.optBoolean("frostedDockPill", defaults.frostedDockPill),
+            lockHomeLayout = obj.optBoolean("lockHomeLayout", defaults.lockHomeLayout),
             showBottomSearchBar = obj.optBoolean("showBottomSearchBar", defaults.showBottomSearchBar),
             bottomSearchBarMode = enumOrDefault(
                 obj.optString("bottomSearchBarMode"),
@@ -103,6 +119,7 @@ object SettingsBackup {
             ),
             bottomSearchWidgetId = obj.optInt("bottomSearchWidgetId", defaults.bottomSearchWidgetId),
             searchBarAction = enumOrDefault(obj.optString("searchBarAction"), defaults.searchBarAction),
+            enabledSearchApps = enabledSearchApps,
             atAGlanceEnabled = obj.optBoolean("atAGlanceEnabled", defaults.atAGlanceEnabled),
             atAGlanceWeather = obj.optBoolean("atAGlanceWeather", defaults.atAGlanceWeather),
             atAGlanceCalendar = obj.optBoolean("atAGlanceCalendar", defaults.atAGlanceCalendar),
@@ -110,6 +127,11 @@ object SettingsBackup {
             weatherUnitCelsius = obj.optBoolean("weatherUnitCelsius", defaults.weatherUnitCelsius),
             customWeatherCity = obj.optString("customWeatherCity", defaults.customWeatherCity),
             leftFeedMode = enumOrDefault(obj.optString("leftFeedMode"), defaults.leftFeedMode),
+            feedShowWeather = obj.optBoolean("feedShowWeather", defaults.feedShowWeather),
+            feedShowNotifications = obj.optBoolean("feedShowNotifications", defaults.feedShowNotifications),
+            feedShowQuickNotes = obj.optBoolean("feedShowQuickNotes", defaults.feedShowQuickNotes),
+            feedShowDeviceControls = obj.optBoolean("feedShowDeviceControls", defaults.feedShowDeviceControls),
+            feedShowSystemStorage = obj.optBoolean("feedShowSystemStorage", defaults.feedShowSystemStorage),
             notificationBadgeStyle = enumOrDefault(obj.optString("notificationBadgeStyle"), defaults.notificationBadgeStyle),
             countOngoingNotifications = obj.optBoolean("countOngoingNotifications", defaults.countOngoingNotifications),
             showNotificationPreviewsInPopup = obj.optBoolean("showNotificationPreviewsInPopup", defaults.showNotificationPreviewsInPopup),

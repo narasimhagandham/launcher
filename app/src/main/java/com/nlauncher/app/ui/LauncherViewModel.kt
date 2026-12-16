@@ -17,6 +17,8 @@ import com.nlauncher.app.data.WidgetProviderItem
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.util.UUID
@@ -78,10 +80,29 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     init {
         viewModelScope.launch {
-            settings.collect { s ->
-                badgeRepo.setIncludeOngoing(s.countOngoingNotifications)
-                glanceRepo.refresh(s)
-            }
+            settings
+                .map { it.countOngoingNotifications }
+                .distinctUntilChanged()
+                .collect { includeOngoing ->
+                    badgeRepo.setIncludeOngoing(includeOngoing)
+                }
+        }
+        viewModelScope.launch {
+            settings
+                .map { s ->
+                    listOf(
+                        s.atAGlanceEnabled,
+                        s.atAGlanceWeather,
+                        s.atAGlanceCalendar,
+                        s.atAGlanceAlarm,
+                        s.weatherUnitCelsius,
+                        s.customWeatherCity,
+                    )
+                }
+                .distinctUntilChanged()
+                .collect {
+                    glanceRepo.refresh(settings.value)
+                }
         }
         viewModelScope.launch {
             apps.collect { loaded ->
@@ -116,9 +137,13 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun uninstallApp(packageName: String) = appRepo.uninstallApp(packageName)
 
+    fun onLauncherResumed() {
+        glanceRepo.refresh(settings.value, forceWeather = false)
+    }
+
     fun refreshAll() {
         appRepo.refreshApps()
-        glanceRepo.refresh(settings.value, forceWeather = true)
+        glanceRepo.refresh(settings.value, forceWeather = false)
     }
 
     fun refreshAtAGlance(forceWeather: Boolean = false) {
@@ -162,14 +187,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         val idx = list.indexOfFirst { it.id == id }
         if (idx < 0) return
         val item = list[idx]
-        val occupied = list.any {
-            it.id != id && it.page == targetPage && it.row == targetRow && it.col == targetCol
+        val otherItems = list.filter { it.id != id }
+        val occupant = otherItems.firstOrNull {
+            it.page == targetPage && it.row == targetRow && it.col == targetCol
         }
-        if (occupied) {
-            // If dropping onto an App or Folder, combine into a Folder (Pixel Launcher behavior!)
-            val occupant = list.firstOrNull {
-                it.id != id && it.page == targetPage && it.row == targetRow && it.col == targetCol
-            }
+        val occupiedBySpan = isCellOccupied(otherItems, targetPage, targetRow, targetCol)
+        if (occupiedBySpan) {
             if (item is HomeItem.App && occupant is HomeItem.App) {
                 val folder = HomeItem.Folder(
                     id = "folder_${UUID.randomUUID()}",
@@ -255,26 +278,47 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun addWidgetToHome(appWidgetId: Int, provider: WidgetProviderItem, preferredPage: Int) {
         val s = settings.value
-        val startRow = if (preferredPage == 0 && s.atAGlanceEnabled) 1 else 0
+        val spanX = provider.minCellsX.coerceIn(1, s.gridColumns)
+        val spanY = provider.minCellsY.coerceIn(1, (s.gridRows - 1).coerceAtLeast(1))
         val current = homeItems.value.toMutableList()
-        val targetPage = preferredPage.coerceAtLeast(0)
-        // Find an open row or place on next page if page is crowded
-        val pageWidgets = current.filter { it.page == targetPage }
-        val row = if (pageWidgets.isEmpty()) startRow else (pageWidgets.maxOf { it.row } + 1).coerceAtMost(s.gridRows - 1)
+        val (page, row, col) = findFirstOpenSpan(
+            items = current,
+            preferredPage = preferredPage,
+            rows = s.gridRows,
+            cols = s.gridColumns,
+            spanX = spanX,
+            spanY = spanY,
+            atAGlanceEnabled = s.atAGlanceEnabled,
+        )
         current.add(
             HomeItem.Widget(
                 id = "widget_${UUID.randomUUID()}",
-                page = targetPage,
+                page = page,
                 row = row,
-                col = 0,
-                spanX = provider.minCellsX.coerceIn(1, s.gridColumns),
-                spanY = provider.minCellsY.coerceIn(1, 3),
+                col = col,
+                spanX = spanX,
+                spanY = spanY,
                 appWidgetId = appWidgetId,
                 providerPackage = provider.packageName,
                 providerClass = provider.className,
             ),
         )
         prefsRepo.setHomeItems(current)
+    }
+
+    fun resizeWidget(widgetId: String, spanX: Int, spanY: Int) {
+        val s = settings.value
+        prefsRepo.setHomeItems(
+            homeItems.value.map { item ->
+                if (item is HomeItem.Widget && item.id == widgetId) {
+                    val clampedX = spanX.coerceIn(1, s.gridColumns - item.col)
+                    val clampedY = spanY.coerceIn(1, s.gridRows - item.row)
+                    item.copy(spanX = clampedX, spanY = clampedY)
+                } else {
+                    item
+                }
+            },
+        )
     }
 
     fun hidePackage(packageName: String) {
@@ -311,24 +355,65 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    private fun findFirstOpenCell(
+    private fun isCellOccupied(items: List<HomeItem>, page: Int, row: Int, col: Int): Boolean {
+        return items.any { item ->
+            if (item.page != page) return@any false
+            when (item) {
+                is HomeItem.Widget ->
+                    row in item.row until (item.row + item.spanY) &&
+                        col in item.col until (item.col + item.spanX)
+                else -> item.row == row && item.col == col
+            }
+        }
+    }
+
+    private fun findFirstOpenSpan(
         items: List<HomeItem>,
         preferredPage: Int,
         rows: Int,
         cols: Int,
+        spanX: Int,
+        spanY: Int,
         atAGlanceEnabled: Boolean,
     ): Triple<Int, Int, Int> {
         var page = preferredPage.coerceAtLeast(0)
         repeat(10) {
             val startRow = if (page == 0 && atAGlanceEnabled) 1 else 0
-            for (r in startRow until rows) {
-                for (c in 0 until cols) {
-                    val occupied = items.any { it.page == page && it.row == r && it.col == c }
-                    if (!occupied) return Triple(page, r, c)
+            val maxStartRow = (rows - spanY).coerceAtLeast(startRow)
+            val maxStartCol = (cols - spanX).coerceAtLeast(0)
+            for (r in startRow..maxStartRow) {
+                for (c in 0..maxStartCol) {
+                    var free = true
+                    for (dr in 0 until spanY) {
+                        for (dc in 0 until spanX) {
+                            if (isCellOccupied(items, page, r + dr, c + dc)) {
+                                free = false
+                                break
+                            }
+                        }
+                        if (!free) break
+                    }
+                    if (free) return Triple(page, r, c)
                 }
             }
             page++
         }
         return Triple(page, 0, 0)
     }
+
+    private fun findFirstOpenCell(
+        items: List<HomeItem>,
+        preferredPage: Int,
+        rows: Int,
+        cols: Int,
+        atAGlanceEnabled: Boolean,
+    ): Triple<Int, Int, Int> = findFirstOpenSpan(
+        items = items,
+        preferredPage = preferredPage,
+        rows = rows,
+        cols = cols,
+        spanX = 1,
+        spanY = 1,
+        atAGlanceEnabled = atAGlanceEnabled,
+    )
 }

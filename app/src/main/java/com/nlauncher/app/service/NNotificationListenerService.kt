@@ -25,7 +25,8 @@ class NNotificationListenerService : NotificationListenerService() {
                     ?.forEach { cancelNotification(it.key) }
             }
         }
-        refreshActive()
+        val active = runCatching { activeNotifications?.toList().orEmpty() }.getOrDefault(emptyList())
+        r.replaceAll(active.map { it.toRawRecord() })
     }
 
     override fun onListenerDisconnected() {
@@ -34,17 +35,15 @@ class NNotificationListenerService : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
-        refreshActive()
+        val item = sbn ?: return
+        val pkg = item.packageName
+        if (pkg == "com.nlauncher.app" || pkg == "android") return
+        repo?.upsertRecord(item.toRawRecord())
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
-        refreshActive()
-    }
-
-    private fun refreshActive() {
-        val r = repo ?: return
-        val active = runCatching { activeNotifications?.toList().orEmpty() }.getOrDefault(emptyList())
-        r.updateAll(active.map { it.toRawRecord() })
+        val key = sbn?.key ?: return
+        repo?.removeByKey(key)
     }
 
     companion object {

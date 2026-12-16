@@ -96,6 +96,7 @@ fun AppIconTile(
     allowLongNames: Boolean = false,
     onWallpaper: Boolean = true,
     isSuggested: Boolean = false,
+    enableClick: Boolean = true,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -106,11 +107,17 @@ fun AppIconTile(
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(16.dp))
-            .combinedClickable(
-                onClick = onClick,
-                onLongClick = onLongClick,
-            )
-            .padding(vertical = 4.dp, horizontal = 2.dp),
+            .let { base ->
+                if (enableClick) {
+                    base.combinedClickable(
+                        onClick = onClick,
+                        onLongClick = onLongClick,
+                    )
+                } else {
+                    base
+                }
+            }
+            .padding(top = 6.dp, bottom = 4.dp, start = 4.dp, end = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Top,
     ) {
@@ -144,7 +151,7 @@ fun AppIconTile(
             Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .offset(x = 3.dp, y = (-3).dp),
+                    .offset(x = 2.dp, y = (-4).dp),
             ) {
                 androidx.compose.animation.AnimatedVisibility(
                     visible = notificationCount > 0 && badgeStyle != BadgeStyle.NONE,

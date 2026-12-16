@@ -34,12 +34,14 @@ import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Restore
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
@@ -86,6 +88,7 @@ import com.nlauncher.app.data.IconShape
 import com.nlauncher.app.data.LauncherSettings
 import com.nlauncher.app.data.LeftFeedMode
 import com.nlauncher.app.data.SearchBarAction
+import com.nlauncher.app.data.SearchEngine
 import com.nlauncher.app.data.SwipeDownAction
 import com.nlauncher.app.data.ThemeMode
 import com.nlauncher.app.service.NLockAccessibilityService
@@ -353,19 +356,19 @@ fun SettingsScreen(
                         },
                     )
                     HorizontalDivider()
-                    SwitchRow(
-                        title = "Frosted glass dock pill",
-                        subtitle = "Material 3 translucent container behind bottom dock icons",
-                        checked = settings.frostedDockPill,
-                        onCheckedChange = { v -> onUpdateSettings { it.copy(frostedDockPill = v) } },
-                    )
-                    HorizontalDivider()
                     EnumPickerRow(
                         title = "Search bar tap action",
                         selected = settings.searchBarAction,
                         values = SearchBarAction.entries,
                         labelOf = { it.label },
                         onSelect = { act -> onUpdateSettings { it.copy(searchBarAction = act) } },
+                    )
+                    HorizontalDivider()
+                    SwitchRow(
+                        title = "Lock Home screen layout",
+                        subtitle = "Prevent dragging, removing, or modifying icons & widgets",
+                        checked = settings.lockHomeLayout,
+                        onCheckedChange = { v -> onUpdateSettings { it.copy(lockHomeLayout = v) } },
                     )
                     HorizontalDivider()
                     EnumPickerRow(
@@ -432,6 +435,94 @@ fun SettingsScreen(
                         subtitle = "Rotate launcher into landscape automatically",
                         checked = settings.allowHomeRotation,
                         onCheckedChange = { v -> onUpdateSettings { it.copy(allowHomeRotation = v) } },
+                    )
+                }
+            }
+
+            // Universal Search Apps (Rapido, Google, Maps, YouTube, etc.)
+            item {
+                SettingsSectionHeader(icon = Icons.Rounded.Search, title = "Universal Search Apps")
+                Spacer(modifier = Modifier.height(8.dp))
+                SettingsGroupCard {
+                    SearchEngine.universalSearchAppProviders.forEachIndexed { idx, provider ->
+                        if (idx > 0) HorizontalDivider()
+                        val checked = provider.id in settings.enabledSearchApps
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    onUpdateSettings { s ->
+                                        val next = if (checked) {
+                                            s.enabledSearchApps - provider.id
+                                        } else {
+                                            s.enabledSearchApps + provider.id
+                                        }
+                                        s.copy(enabledSearchApps = next)
+                                    }
+                                }
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(text = provider.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                                Text(text = provider.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Checkbox(
+                                checked = checked,
+                                onCheckedChange = { isChecked ->
+                                    onUpdateSettings { s ->
+                                        val next = if (isChecked) {
+                                            s.enabledSearchApps + provider.id
+                                        } else {
+                                            s.enabledSearchApps - provider.id
+                                        }
+                                        s.copy(enabledSearchApps = next)
+                                    }
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+
+            // N Glance Feed Cards
+            item {
+                SettingsSectionHeader(icon = Icons.Rounded.Home, title = "N Glance Feed Cards")
+                Spacer(modifier = Modifier.height(8.dp))
+                SettingsGroupCard {
+                    SwitchRow(
+                        title = "Weather card",
+                        subtitle = "Show live temperature and conditions",
+                        checked = settings.feedShowWeather,
+                        onCheckedChange = { v -> onUpdateSettings { it.copy(feedShowWeather = v) } },
+                    )
+                    HorizontalDivider()
+                    SwitchRow(
+                        title = "Notifications & schedule card",
+                        subtitle = "Unread count, battery, calendar event & alarm",
+                        checked = settings.feedShowNotifications,
+                        onCheckedChange = { v -> onUpdateSettings { it.copy(feedShowNotifications = v) } },
+                    )
+                    HorizontalDivider()
+                    SwitchRow(
+                        title = "Quick note card",
+                        subtitle = "Scratchpad note right after notifications",
+                        checked = settings.feedShowQuickNotes,
+                        onCheckedChange = { v -> onUpdateSettings { it.copy(feedShowQuickNotes = v) } },
+                    )
+                    HorizontalDivider()
+                    SwitchRow(
+                        title = "Quick device shortcuts",
+                        subtitle = "One-tap chips for Wi-Fi, Bluetooth, Display & Sound",
+                        checked = settings.feedShowDeviceControls,
+                        onCheckedChange = { v -> onUpdateSettings { it.copy(feedShowDeviceControls = v) } },
+                    )
+                    HorizontalDivider()
+                    SwitchRow(
+                        title = "Device RAM & storage status",
+                        subtitle = "Show live free RAM and internal storage",
+                        checked = settings.feedShowSystemStorage,
+                        onCheckedChange = { v -> onUpdateSettings { it.copy(feedShowSystemStorage = v) } },
                     )
                 }
             }
@@ -640,23 +731,32 @@ fun SettingsScreen(
 
             // About N Launcher
             item {
-                SettingsSectionHeader(icon = Icons.Rounded.Info, title = "About N Launcher")
+                SettingsSectionHeader(icon = Icons.Rounded.Info, title = "About")
                 Spacer(modifier = Modifier.height(8.dp))
                 Card(
                     shape = RoundedCornerShape(24.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
+                    Column(
+                        modifier = Modifier.padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
                         Text(
-                            text = "N Launcher v${BuildConfig.VERSION_NAME}",
+                            text = "N Launcher",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
                         )
-                        Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "Pixel-inspired Material 3 Expressive launcher tuned for Moto G05 (Android 15 · 90Hz) with real-time app notification counts, At a Glance, bottom Google Search bar, folders, widgets, and biometric hidden apps.",
-                            style = MaterialTheme.typography.bodySmall,
+                            text = "Version ${BuildConfig.VERSION_NAME}",
+                            style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            text = "Developed by GL Narasimha",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Medium,
                         )
                     }
                 }

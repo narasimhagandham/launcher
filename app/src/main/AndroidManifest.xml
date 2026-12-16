@@ -52,6 +52,16 @@
         </intent>
         <package android:name="com.google.android.googlequicksearchbox" />
         <package android:name="com.google.ar.lens" />
+        <package android:name="com.google.android.apps.bard" />
+        <package android:name="com.rapido.passenger" />
+        <package android:name="com.google.android.youtube" />
+        <package android:name="com.google.android.apps.maps" />
+        <package android:name="com.android.vending" />
+        <package android:name="com.whatsapp" />
+        <package android:name="in.amazon.mShop.android.shopping" />
+        <package android:name="com.flipkart.android" />
+        <package android:name="in.swiggy.android" />
+        <package android:name="com.application.zomato" />
     </queries>
 
     <application
@@ -88,6 +98,8 @@
             android:name=".ui.SettingsActivity"
             android:exported="true"
             android:label="@string/settings_title"
+            android:launchMode="singleTop"
+            android:taskAffinity="com.nlauncher.app.settings"
             android:theme="@style/Theme.NLauncher">
             <intent-filter>
                 <action android:name="android.intent.action.APPLICATION_PREFERENCES" />

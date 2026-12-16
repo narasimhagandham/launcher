@@ -27,27 +27,35 @@ android {
         applicationId = "com.nlauncher.app"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        versionCode = 1
+        versionCode = 2
         versionName = "1.0.0"
         vectorDrawables.useSupportLibrary = true
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     signingConfigs {
-        val userKeystore = File(System.getProperty("user.home"), ".android/debug.keystore")
-        val localKeystore = rootProject.file("debug_2.keystore")
-        val hasKeyInfo = userKeystore.exists()
+        val deterministicKeystore = file("nlauncher.p12")
+        getByName("debug") {
+            if (deterministicKeystore.exists()) {
+                storeFile = deterministicKeystore
+                storeType = "PKCS12"
+                storePassword = "nlauncher"
+                keyAlias = "nlauncher"
+                keyPassword = "nlauncher"
+            }
+        }
         create("release") {
-            storeFile = if (hasKeyInfo) userKeystore else localKeystore
-            storePassword = if (hasKeyInfo) "android" else System.getenv("compose_store_password")
-            keyAlias = if (hasKeyInfo) "androiddebugkey" else System.getenv("compose_key_alias")
-            keyPassword = if (hasKeyInfo) "android" else System.getenv("compose_key_password")
+            storeFile = deterministicKeystore
+            storeType = "PKCS12"
+            storePassword = "nlauncher"
+            keyAlias = "nlauncher"
+            keyPassword = "nlauncher"
         }
     }
 
     buildTypes {
         getByName("debug") {
-            versionNameSuffix = "-debug"
+            signingConfig = signingConfigs.getByName("debug")
         }
 
         getByName("release") {

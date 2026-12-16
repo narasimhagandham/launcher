@@ -1,8 +1,12 @@
 package com.nlauncher.app.ui.screens
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -561,55 +565,105 @@ fun UniversalSearchOverlay(
                     }
                 }
 
-                // Web Search Actions
+                // Configured Quick-Search Apps (Rapido, Google, YouTube, Maps, Play Store, etc.)
                 if (query.isNotBlank()) {
-                    item {
-                        Text(
-                            text = "Search the web",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(start = 4.dp, top = 4.dp),
-                        )
+                    val installedPackages = remember(apps) { apps.map { it.packageName }.toSet() }
+                    val activeProviders = remember(settings.enabledSearchApps, installedPackages) {
+                        SearchEngine.universalSearchAppProviders.filter { provider ->
+                            provider.id in settings.enabledSearchApps &&
+                                (provider.urlTemplate != null || provider.packageName in installedPackages)
+                        }
                     }
-                    val encoded = Uri.encode(query)
-                    val webTargets = listOf(
-                        "Search Google for \"$query\"" to "https://www.google.com/search?q=$encoded",
-                        "Search YouTube for \"$query\"" to "https://www.youtube.com/results?search_query=$encoded",
-                        "Search Play Store for \"$query\"" to "https://play.google.com/store/search?q=$encoded&c=apps",
-                        "Search Maps for \"$query\"" to "https://www.google.com/maps/search/?api=1&query=$encoded",
-                    )
-                    items(webTargets) { (label, url) ->
-                        Surface(
-                            shape = RoundedCornerShape(18.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    runCatching {
-                                        context.startActivity(
-                                            Intent(Intent.ACTION_VIEW, Uri.parse(url))
-                                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                                        )
-                                    }
-                                    onClose()
-                                },
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                    if (activeProviders.isNotEmpty()) {
+                        item {
+                            Text(
+                                text = "Search in apps",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(start = 4.dp, top = 4.dp),
+                            )
+                        }
+                        val encoded = Uri.encode(query)
+                        items(activeProviders, key = { it.id }) { provider ->
+                            Surface(
+                                shape = RoundedCornerShape(18.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        launchAppSearch(context, provider, query, encoded, provider.packageName in installedPackages)
+                                        onClose()
+                                    },
                             ) {
-                                Icon(
-                                    Icons.Rounded.Public,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
+                                ListItem(
+                                    leadingContent = {
+                                        Icon(
+                                            Icons.Rounded.Public,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                        )
+                                    },
+                                    headlineContent = {
+                                        Text(
+                                            text = "Search \"${query.trim()}\" in ${provider.name}",
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    },
+                                    supportingContent = {
+                                        Text(
+                                            text = provider.subtitle,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    },
                                 )
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Text(text = label, fontWeight = FontWeight.Medium)
                             }
                         }
                     }
                 }
             }
         }
+    }
+}
+
+private fun launchAppSearch(
+    context: Context,
+    provider: com.nlauncher.app.data.UniversalSearchAppProvider,
+    rawQuery: String,
+    encodedQuery: String,
+    isInstalled: Boolean,
+) {
+    val template = provider.urlTemplate
+    if (template != null) {
+        val url = template.replace("{query}", encodedQuery)
+        if (isInstalled) {
+            val pkgIntent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                setPackage(provider.packageName)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            if (runCatching { context.startActivity(pkgIntent); true }.getOrDefault(false)) return
+        }
+        val browserIntent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching { context.startActivity(browserIntent) }
+        return
+    }
+
+    // For apps without a public URL search scheme (e.g. Rapido, WhatsApp): copy query and open the app
+    runCatching {
+        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        cm?.setPrimaryClip(ClipData.newPlainText("search", rawQuery.trim()))
+    }
+    val launchIntent = context.packageManager.getLaunchIntentForPackage(provider.packageName)?.apply {
+        putExtra(Intent.EXTRA_TEXT, rawQuery.trim())
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    if (launchIntent != null && runCatching { context.startActivity(launchIntent); true }.getOrDefault(false)) {
+        Toast.makeText(context, "Copied \"$rawQuery\" · opening ${provider.name}", Toast.LENGTH_SHORT).show()
+    } else {
+        Toast.makeText(context, "${provider.name} is not installed", Toast.LENGTH_SHORT).show()
     }
 }
