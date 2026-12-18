@@ -84,6 +84,9 @@ data class LauncherSettings(
     val bottomSearchBarMode: BottomSearchBarMode = BottomSearchBarMode.MATERIAL_PIXEL,
     val bottomSearchWidgetId: Int = -1,
     val searchBarAction: SearchBarAction = SearchBarAction.UNIVERSAL_SEARCH,
+    val defaultCallApp: String = "",
+    val defaultMessageApp: String = "",
+    val defaultVideoApp: String = "",
     val contactActionApps: Map<String, String> = emptyMap(),
     val showFavoriteContacts: Boolean = true,
     val favoriteContactOrder: List<String> = emptyList(),
@@ -115,6 +118,12 @@ data class LauncherSettings(
     val hiddenPackages: Set<String> = emptySet(),
     val protectHiddenWithBiometric: Boolean = true,
 ) {
+    fun globalDefaultAppFor(action: ConnectedAppAction): String = when (action) {
+        ConnectedAppAction.CALL -> defaultCallApp
+        ConnectedAppAction.CHAT -> defaultMessageApp
+        ConnectedAppAction.VIDEO -> defaultVideoApp
+    }
+
     companion object {
         val DEFAULT_ENABLED_SEARCH_APPS = setOf(
             "google",

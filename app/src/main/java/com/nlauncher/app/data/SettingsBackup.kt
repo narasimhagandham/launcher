@@ -49,6 +49,9 @@ object SettingsBackup {
         put("bottomSearchBarMode", s.bottomSearchBarMode.name)
         put("bottomSearchWidgetId", s.bottomSearchWidgetId)
         put("searchBarAction", s.searchBarAction.name)
+        put("defaultCallApp", s.defaultCallApp)
+        put("defaultMessageApp", s.defaultMessageApp)
+        put("defaultVideoApp", s.defaultVideoApp)
         put("contactActionApps", JSONObject().apply { s.contactActionApps.forEach { (k, v) -> put(k, v) } })
         put("showFavoriteContacts", s.showFavoriteContacts)
         put("favoriteContactOrder", JSONArray(s.favoriteContactOrder))
@@ -132,6 +135,9 @@ object SettingsBackup {
             ),
             bottomSearchWidgetId = obj.optInt("bottomSearchWidgetId", defaults.bottomSearchWidgetId),
             searchBarAction = enumOrDefault(obj.optString("searchBarAction"), defaults.searchBarAction),
+            defaultCallApp = obj.optString("defaultCallApp", defaults.defaultCallApp),
+            defaultMessageApp = obj.optString("defaultMessageApp", defaults.defaultMessageApp),
+            defaultVideoApp = obj.optString("defaultVideoApp", defaults.defaultVideoApp),
             contactActionApps = obj.optJSONObject("contactActionApps")?.let { o ->
                 o.keys().asSequence().associateWith { o.optString(it) }.filterValues { it.isNotBlank() }
             } ?: defaults.contactActionApps,

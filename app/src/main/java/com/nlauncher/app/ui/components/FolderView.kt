@@ -146,7 +146,6 @@ fun FolderIconTile(
                                 .widthIn(min = 20.dp)
                                 .height(20.dp)
                                 .background(Color(0xFF1A73E8), CircleShape)
-                                .border(1.5.dp, Color.White, CircleShape)
                                 .padding(horizontal = 5.dp),
                             contentAlignment = Alignment.Center,
                         ) {
@@ -161,8 +160,7 @@ fun FolderIconTile(
                         Box(
                             modifier = Modifier
                                 .size(13.dp)
-                                .background(Color(0xFF1A73E8), CircleShape)
-                                .border(1.5.dp, Color.White, CircleShape),
+                                .background(Color(0xFF1A73E8), CircleShape),
                         )
                     }
                 }

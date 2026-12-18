@@ -88,6 +88,8 @@ import com.nlauncher.app.data.AppEntry
 import com.nlauncher.app.data.AppIconAssets
 import com.nlauncher.app.data.BadgeStyle
 import com.nlauncher.app.data.BottomSearchBarMode
+import com.nlauncher.app.data.ConnectedAppAction
+import com.nlauncher.app.data.ConnectedAppType
 import com.nlauncher.app.data.DrawerLayoutMode
 import com.nlauncher.app.data.IconShape
 import com.nlauncher.app.data.LauncherSettings
@@ -214,6 +216,19 @@ fun SettingsScreen(
         val installed = apps.map { it.packageName }.toSet()
         SearchEngine.universalSearchAppProviders.filter { it.packageName in installed }
     }
+    val installedConnectedApps = remember(apps) {
+        val installed = apps.map { it.packageName }.toSet()
+        ConnectedAppType.entries.filter { type ->
+            type.packageName in installed || runCatching {
+                context.packageManager.getPackageInfo(type.packageName, 0)
+                true
+            }.getOrDefault(false)
+        }
+    }
+    fun defaultAppOptions(action: ConnectedAppAction): List<String> =
+        listOf("") + installedConnectedApps.filter { it.supports(action) }.map { it.name }
+    fun defaultAppLabel(typeName: String, defaultText: String): String =
+        ConnectedAppType.entries.firstOrNull { it.name == typeName }?.label ?: defaultText
 
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -384,6 +399,30 @@ fun SettingsScreen(
                         subtitle = "Display starred favorite contacts in Universal Search",
                         checked = settings.showFavoriteContacts,
                         onCheckedChange = { v -> onUpdateSettings { it.copy(showFavoriteContacts = v) } },
+                    )
+                    HorizontalDivider()
+                    EnumPickerRow(
+                        title = "Default app for Call",
+                        selected = settings.defaultCallApp,
+                        values = defaultAppOptions(ConnectedAppAction.CALL),
+                        labelOf = { defaultAppLabel(it, "Default (Standard call)") },
+                        onSelect = { v -> onUpdateSettings { it.copy(defaultCallApp = v) } },
+                    )
+                    HorizontalDivider()
+                    EnumPickerRow(
+                        title = "Default app for Message",
+                        selected = settings.defaultMessageApp,
+                        values = defaultAppOptions(ConnectedAppAction.CHAT),
+                        labelOf = { defaultAppLabel(it, "Default (Standard message)") },
+                        onSelect = { v -> onUpdateSettings { it.copy(defaultMessageApp = v) } },
+                    )
+                    HorizontalDivider()
+                    EnumPickerRow(
+                        title = "Default app for Video call",
+                        selected = settings.defaultVideoApp,
+                        values = defaultAppOptions(ConnectedAppAction.VIDEO),
+                        labelOf = { defaultAppLabel(it, "Default (Standard video call)") },
+                        onSelect = { v -> onUpdateSettings { it.copy(defaultVideoApp = v) } },
                     )
                     HorizontalDivider()
                     SwitchRow(

@@ -344,6 +344,25 @@ fun UniversalSearchOverlay(
                 // Direct Phone Number Quick Actions
                 if (isPhoneQuery) {
                     val number = query.trim()
+                    val runPhoneAction: (ConnectedAppAction) -> Unit = { action ->
+                        val typeName = settings.globalDefaultAppFor(action)
+                        val type = ConnectedAppType.entries.firstOrNull {
+                            it.name == typeName && it.supports(action) && it.packageName in installedPackages
+                        }
+                        if (type != null) {
+                            ContactSearchRepository.openConnectedApp(context, ConnectedApp(type, emptyMap()), action, number)
+                            onClose()
+                        } else {
+                            when (action) {
+                                ConnectedAppAction.CALL -> placeCall(number)
+                                ConnectedAppAction.CHAT -> {
+                                    ContactSearchRepository.sendSms(context, number)
+                                    onClose()
+                                }
+                                ConnectedAppAction.VIDEO -> placeVideoCall(number)
+                            }
+                        }
+                    }
                     item {
                         Card(
                             shape = RoundedCornerShape(22.dp),
@@ -366,18 +385,13 @@ fun UniversalSearchOverlay(
                                         style = MaterialTheme.typography.bodySmall,
                                     )
                                 }
-                                IconButton(onClick = { placeCall(number) }) {
+                                IconButton(onClick = { runPhoneAction(ConnectedAppAction.CALL) }) {
                                     Icon(Icons.Rounded.Call, contentDescription = "Call $number")
                                 }
-                                IconButton(
-                                    onClick = {
-                                        ContactSearchRepository.sendSms(context, number)
-                                        onClose()
-                                    },
-                                ) {
+                                IconButton(onClick = { runPhoneAction(ConnectedAppAction.CHAT) }) {
                                     Icon(Icons.Rounded.Message, contentDescription = "Message $number")
                                 }
-                                IconButton(onClick = { placeVideoCall(number) }) {
+                                IconButton(onClick = { runPhoneAction(ConnectedAppAction.VIDEO) }) {
                                     Icon(Icons.Rounded.Videocam, contentDescription = "Video call $number")
                                 }
                             }
@@ -949,17 +963,21 @@ private fun ContactActionCard(
                     Triple(ConnectedAppAction.VIDEO, Icons.Rounded.Videocam, "Video"),
                 ).forEach { (action, icon, label) ->
                     val key = ContactSearchRepository.contactActionKey(contact.phoneNumber, action)
-                    val linkedTypeName = settings.contactActionApps[key]
-                    val linkedApp = contact.apps.firstOrNull { it.type.name == linkedTypeName && it.supports(action) }
+                    val perContactTypeName = settings.contactActionApps[key]
+                    val effectiveTypeName = perContactTypeName ?: settings.globalDefaultAppFor(action)
+                    val effectiveApp = contact.apps.firstOrNull {
+                        it.type.name == effectiveTypeName && it.supports(action)
+                    }
                     val supportedApps = contact.apps.filter { it.supports(action) }
 
                     ContactActionButton(
                         action = action,
                         icon = icon,
                         defaultLabel = label,
-                        linkedApp = linkedApp,
+                        linkedApp = effectiveApp,
+                        hasPerContactLink = perContactTypeName != null && effectiveApp != null,
                         supportedApps = supportedApps,
-                        onExecute = { onRunAction(action, linkedApp) },
+                        onExecute = { onRunAction(action, effectiveApp) },
                         onSelectApp = { type -> onLinkApp(action, type) },
                         modifier = Modifier.weight(1f),
                     )
@@ -976,6 +994,7 @@ private fun ContactActionButton(
     icon: ImageVector,
     defaultLabel: String,
     linkedApp: ConnectedApp?,
+    hasPerContactLink: Boolean,
     supportedApps: List<ConnectedApp>,
     onExecute: () -> Unit,
     onSelectApp: (ConnectedAppType?) -> Unit,
@@ -1012,7 +1031,7 @@ private fun ContactActionButton(
                 .combinedClickable(
                     onClick = onExecute,
                     onLongClick = {
-                        if (supportedApps.isNotEmpty() || linkedApp != null) {
+                        if (supportedApps.isNotEmpty() || hasPerContactLink) {
                             menuOpen = true
                         }
                     },
@@ -1042,7 +1061,7 @@ private fun ContactActionButton(
             onDismissRequest = { menuOpen = false },
         ) {
             supportedApps.forEach { app ->
-                val isSelected = linkedApp?.type == app.type
+                val isSelected = hasPerContactLink && linkedApp?.type == app.type
                 DropdownMenuItem(
                     text = { Text("${app.type.label} ${action.label.lowercase()}") },
                     trailingIcon = if (isSelected) {
@@ -1056,7 +1075,7 @@ private fun ContactActionButton(
                     },
                 )
             }
-            if (linkedApp != null) {
+            if (hasPerContactLink) {
                 HorizontalDivider()
                 DropdownMenuItem(
                     text = { Text("Clear connected app", color = MaterialTheme.colorScheme.error) },

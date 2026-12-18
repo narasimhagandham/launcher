@@ -167,11 +167,6 @@ fun AppIconTile(
                                         color = Color(0xFF1A73E8),
                                         shape = CircleShape,
                                     )
-                                    .border(
-                                        width = 2.dp,
-                                        color = Color.White,
-                                        shape = CircleShape,
-                                    )
                                     .padding(horizontal = 5.dp),
                                 contentAlignment = Alignment.Center,
                             ) {
@@ -190,11 +185,6 @@ fun AppIconTile(
                                     .size(15.dp)
                                     .background(
                                         color = Color(0xFF1A73E8),
-                                        shape = CircleShape,
-                                    )
-                                    .border(
-                                        width = 2.dp,
-                                        color = Color.White,
                                         shape = CircleShape,
                                     ),
                             )
