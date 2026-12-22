@@ -40,6 +40,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,6 +60,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.zIndex
 import com.nlauncher.app.data.AppEntry
 import com.nlauncher.app.data.AppIconAssets
 import com.nlauncher.app.data.AppRef
@@ -274,8 +276,13 @@ fun FolderExpandedDialog(
                     items(resolvedApps, key = { it.key }) { app ->
                         val dragThresholdPx = with(LocalDensity.current) { 40.dp.toPx() }
                         var dragOffset by remember { mutableStateOf(Offset.Zero) }
+                        val currentOnLaunch by rememberUpdatedState(onLaunchApp)
+                        val currentOnDismiss by rememberUpdatedState(onDismiss)
+                        val currentOnRemove by rememberUpdatedState(onRemoveApp)
+                        val currentOnLongPress by rememberUpdatedState(onLongPressApp)
                         Box(
                             modifier = Modifier
+                                .zIndex(if (dragOffset != Offset.Zero) 10f else 0f)
                                 .graphicsLayer {
                                     translationX = dragOffset.x
                                     translationY = dragOffset.y
@@ -294,21 +301,23 @@ fun FolderExpandedDialog(
                                             if (up != null && !up.pressed &&
                                                 (up.position - down.position).getDistance() < viewConfiguration.touchSlop
                                             ) {
-                                                onLaunchApp(app)
-                                                onDismiss()
+                                                currentOnLaunch(app)
+                                                currentOnDismiss()
                                             }
                                         } else {
                                             var total = Offset.Zero
-                                            drag(longPress.id) { change ->
+                                            val completed = drag(longPress.id) { change ->
                                                 total += change.positionChange()
                                                 change.consume()
                                                 dragOffset = total
                                             }
                                             dragOffset = Offset.Zero
-                                            if (total.getDistance() >= dragThresholdPx) {
-                                                onRemoveApp(app)
-                                            } else {
-                                                onLongPressApp(app)
+                                            if (completed) {
+                                                if (total.getDistance() >= dragThresholdPx) {
+                                                    currentOnRemove(app)
+                                                } else {
+                                                    currentOnLongPress(app)
+                                                }
                                             }
                                         }
                                     }

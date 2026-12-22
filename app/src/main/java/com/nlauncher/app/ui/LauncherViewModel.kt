@@ -251,12 +251,13 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         prefsRepo.setDockItems(dockItems.value.filterNot { it.packageName == packageName })
     }
 
-    fun moveDockItem(from: Int, to: Int) {
+    fun moveDockItem(fromKey: String, toKey: String) {
         val list = dockItems.value.toMutableList()
-        if (from !in list.indices) return
-        val target = to.coerceIn(0, list.size - 1)
-        if (target == from) return
-        list.add(target, list.removeAt(from))
+        if (list.size < 2 || fromKey == toKey) return
+        val from = list.indexOfFirst { it.key == fromKey }
+        val to = list.indexOfFirst { it.key == toKey }
+        if (from < 0 || to < 0 || from == to) return
+        list.add(to, list.removeAt(from))
         prefsRepo.setDockItems(list)
     }
 

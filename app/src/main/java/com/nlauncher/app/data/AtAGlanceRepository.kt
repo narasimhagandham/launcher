@@ -141,7 +141,7 @@ class AtAGlanceRepository(private val context: Context) {
                             utc.get(java.util.Calendar.DAY_OF_MONTH),
                         )
                         val today = java.time.LocalDate.now()
-                        if (eventDay.isAfter(today)) continue
+                        if (!eventDay.equals(today)) continue
                         "Today"
                     } else {
                         SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(begin))
