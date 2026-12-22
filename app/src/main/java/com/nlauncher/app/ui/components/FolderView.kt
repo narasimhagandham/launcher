@@ -3,7 +3,10 @@ package com.nlauncher.app.ui.components
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
+import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -44,6 +47,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
@@ -267,23 +272,47 @@ fun FolderExpandedDialog(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     items(resolvedApps, key = { it.key }) { app ->
-                        val dragThresholdPx = with(LocalDensity.current) { 48.dp.toPx() }
+                        val dragThresholdPx = with(LocalDensity.current) { 40.dp.toPx() }
+                        var dragOffset by remember { mutableStateOf(Offset.Zero) }
                         Box(
-                            modifier = Modifier.pointerInput(app.key) {
-                                // Long-press then drag out of the folder moves the app to the home screen.
-                                var dragged = 0f
-                                detectDragGesturesAfterLongPress(
-                                    onDragStart = { dragged = 0f },
-                                    onDrag = { change, amount ->
-                                        change.consume()
-                                        dragged += amount.getDistance()
-                                    },
-                                    onDragEnd = {
-                                        if (dragged >= dragThresholdPx) onRemoveApp(app) else onLongPressApp(app)
-                                    },
-                                    onDragCancel = {},
-                                )
-                            },
+                            modifier = Modifier
+                                .graphicsLayer {
+                                    translationX = dragOffset.x
+                                    translationY = dragOffset.y
+                                    val scale = if (dragOffset == Offset.Zero) 1f else 1.12f
+                                    scaleX = scale
+                                    scaleY = scale
+                                }
+                                .pointerInput(app.key) {
+                                    // Tile click handling is disabled so the long-press + drag gesture isn't
+                                    // swallowed by combinedClickable; tap/long-press/drag-out are handled here.
+                                    awaitEachGesture {
+                                        val down = awaitFirstDown(requireUnconsumed = false)
+                                        val longPress = awaitLongPressOrCancellation(down.id)
+                                        if (longPress == null) {
+                                            val up = currentEvent.changes.firstOrNull { it.id == down.id }
+                                            if (up != null && !up.pressed &&
+                                                (up.position - down.position).getDistance() < viewConfiguration.touchSlop
+                                            ) {
+                                                onLaunchApp(app)
+                                                onDismiss()
+                                            }
+                                        } else {
+                                            var total = Offset.Zero
+                                            drag(longPress.id) { change ->
+                                                total += change.positionChange()
+                                                change.consume()
+                                                dragOffset = total
+                                            }
+                                            dragOffset = Offset.Zero
+                                            if (total.getDistance() >= dragThresholdPx) {
+                                                onRemoveApp(app)
+                                            } else {
+                                                onLongPressApp(app)
+                                            }
+                                        }
+                                    }
+                                },
                         ) {
                             AppIconTile(
                                 app = app,
@@ -296,10 +325,8 @@ fun FolderExpandedDialog(
                                 showLabel = true,
                                 allowLongNames = false,
                                 onWallpaper = false,
-                                onClick = {
-                                    onLaunchApp(app)
-                                    onDismiss()
-                                },
+                                enableClick = false,
+                                onClick = {},
                                 onLongClick = {},
                                 modifier = Modifier.fillMaxWidth(),
                             )

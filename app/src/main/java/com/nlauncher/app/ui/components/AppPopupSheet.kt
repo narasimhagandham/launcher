@@ -68,6 +68,8 @@ fun AppPopupSheet(
     onShortcutClick: (ShortcutInfo) -> Unit,
     onMoveOnHome: (() -> Unit)? = null,
     onPinOrRemoveHome: () -> Unit,
+    isInDock: Boolean,
+    onToggleDock: () -> Unit,
     onAppInfo: () -> Unit,
     onHideApp: () -> Unit,
     onUninstall: () -> Unit,
@@ -266,6 +268,15 @@ fun AppPopupSheet(
                         title = if (isOnHome) "Remove from Home screen" else "Add to Home screen",
                         onClick = {
                             onPinOrRemoveHome()
+                            onDismiss()
+                        },
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                    PopupActionRow(
+                        icon = if (isInDock) Icons.Rounded.RemoveCircleOutline else Icons.Rounded.Dock,
+                        title = if (isInDock) "Remove from Dock" else "Add to Dock",
+                        onClick = {
+                            onToggleDock()
                             onDismiss()
                         },
                     )

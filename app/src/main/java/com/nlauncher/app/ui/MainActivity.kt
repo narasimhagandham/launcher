@@ -65,6 +65,7 @@ class MainActivity : FragmentActivity() {
             val apps by vm.apps.collectAsState()
             val settings by vm.settings.collectAsState()
             val homeItems by vm.homeItems.collectAsState()
+            val dockItems by vm.dockItems.collectAsState()
             val suggestedApps by vm.suggestedApps.collectAsState()
             val launchCounts by vm.launchCounts.collectAsState()
             val badges by vm.badges.collectAsState()
@@ -220,6 +221,8 @@ class MainActivity : FragmentActivity() {
                     HomeScreen(
                         apps = apps,
                         homeItems = homeItems,
+                        dockItems = dockItems,
+                        onMoveDockItem = vm::moveDockItem,
                         badges = badges,
                         atAGlance = atAGlance,
                         settings = settings,
@@ -410,6 +413,14 @@ class MainActivity : FragmentActivity() {
                                     } else {
                                         vm.pinToHome(entry)
                                     }
+                                }
+                            },
+                            isInDock = dockItems.any { it.packageName == entry.packageName },
+                            onToggleDock = {
+                                if (dockItems.any { it.packageName == entry.packageName }) {
+                                    vm.removeFromDock(entry.packageName)
+                                } else if (!vm.addToDock(entry)) {
+                                    Toast.makeText(this@MainActivity, "Dock is full", Toast.LENGTH_SHORT).show()
                                 }
                             },
                             onAppInfo = { vm.openAppInfo(entry) },

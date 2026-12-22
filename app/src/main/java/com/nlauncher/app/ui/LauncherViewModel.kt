@@ -239,6 +239,27 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         )
     }
 
+    fun addToDock(entry: AppEntry): Boolean {
+        val current = dockItems.value
+        if (current.any { it.packageName == entry.packageName }) return true
+        if (current.size >= MAX_DOCK_ITEMS) return false
+        prefsRepo.setDockItems(current + entry.ref)
+        return true
+    }
+
+    fun removeFromDock(packageName: String) {
+        prefsRepo.setDockItems(dockItems.value.filterNot { it.packageName == packageName })
+    }
+
+    fun moveDockItem(from: Int, to: Int) {
+        val list = dockItems.value.toMutableList()
+        if (from !in list.indices) return
+        val target = to.coerceIn(0, list.size - 1)
+        if (target == from) return
+        list.add(target, list.removeAt(from))
+        prefsRepo.setDockItems(list)
+    }
+
     fun removeAppFromFolder(folderId: String, appRef: AppRef) {
         prefsRepo.setHomeItems(homeItemsWithoutFolderApp(homeItems.value, folderId, appRef))
     }
@@ -434,3 +455,5 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         atAGlanceEnabled = atAGlanceEnabled,
     )
 }
+
+const val MAX_DOCK_ITEMS = 5

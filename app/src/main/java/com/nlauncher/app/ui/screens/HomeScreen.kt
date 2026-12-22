@@ -80,6 +80,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -91,6 +92,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.zIndex
 import com.nlauncher.app.data.AppEntry
 import com.nlauncher.app.data.AppIconAssets
+import com.nlauncher.app.data.AppRef
 import com.nlauncher.app.data.AtAGlanceState
 import com.nlauncher.app.data.BottomSearchBarMode
 import com.nlauncher.app.data.HomeItem
@@ -101,6 +103,7 @@ import com.nlauncher.app.data.SwipeDownAction
 import com.nlauncher.app.data.WidgetHostController
 import com.nlauncher.app.ui.components.AppIconTile
 import com.nlauncher.app.ui.components.AtAGlanceWidget
+import com.nlauncher.app.ui.components.DockRow
 import com.nlauncher.app.ui.components.FolderIconTile
 import com.nlauncher.app.ui.components.GoogleGLogo
 import com.nlauncher.app.ui.components.PixelGoogleSearchBar
@@ -115,6 +118,8 @@ import kotlin.math.roundToInt
 fun HomeScreen(
     apps: List<AppEntry>,
     homeItems: List<HomeItem>,
+    dockItems: List<AppRef>,
+    onMoveDockItem: (Int, Int) -> Unit,
     badges: Map<String, PackageNotificationInfo>,
     atAGlance: AtAGlanceState,
     settings: LauncherSettings,
@@ -707,6 +712,23 @@ fun HomeScreen(
                 }
             }
 
+            // Simple dock: tap to launch, long-press to open options, long-press + drag to reorder
+            if (!onFeedPage && dockItems.isNotEmpty()) {
+                val dockEntries = dockItems.mapNotNull { ref ->
+                    resolveApp(ref.packageName, ref.key)?.takeIf { it.packageName !in settings.hiddenPackages }?.let { ref to it }
+                }
+                DockRow(
+                    entries = dockEntries,
+                    getAssets = getAssets,
+                    badges = badges,
+                    settings = settings,
+                    hapticsEnabled = settings.hapticFeedback,
+                    onLaunch = onLaunchApp,
+                    onLongPress = { onLongPressApp(it, null) },
+                    onMove = onMoveDockItem,
+                )
+            }
+
             // Persistent Pixel Google Search Bar (hidden on Feed page)
             if (!onFeedPage) {
                 if (maxHomePage > 0) {
@@ -835,7 +857,7 @@ fun HomeScreen(
             title = { Text("Widget options") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Size: ${widget.spanX} × ${widget.spanY}")
+                    Text("Size: ${widget.spanX} Ã— ${widget.spanY}")
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(onClick = {
                             onResizeWidget(widget.id, widget.spanX + 1, widget.spanY)
