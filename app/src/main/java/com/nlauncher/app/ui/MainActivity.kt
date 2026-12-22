@@ -1,10 +1,18 @@
 package com.nlauncher.app.ui
 
 import android.annotation.SuppressLint
+import android.app.AlarmManager
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ActivityInfo
 import android.content.pm.ShortcutInfo
+import android.database.ContentObserver
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.provider.CalendarContract
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -55,6 +63,19 @@ class MainActivity : FragmentActivity() {
     private var homePressSignal by mutableIntStateOf(0)
     private var closeOverlaysSignal by mutableIntStateOf(0)
     private var pendingWidgetConfigure: Triple<Int, WidgetProviderItem, Int>? = null
+    private var glanceReceiversRegistered = false
+
+    private val glanceStateReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            vm.refreshAtAGlance(forceWeather = false)
+        }
+    }
+
+    private val calendarObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
+        override fun onChange(selfChange: Boolean) {
+            vm.refreshAtAGlance(forceWeather = false)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -475,11 +496,29 @@ class MainActivity : FragmentActivity() {
     override fun onStart() {
         super.onStart()
         vm.widgetHost.startListening()
+        if (!glanceReceiversRegistered) {
+            val filter = IntentFilter().apply {
+                addAction(Intent.ACTION_POWER_CONNECTED)
+                addAction(Intent.ACTION_POWER_DISCONNECTED)
+                addAction(Intent.ACTION_BATTERY_CHANGED)
+                addAction(AlarmManager.ACTION_NEXT_ALARM_CLOCK_CHANGED)
+            }
+            ContextCompat.registerReceiver(this, glanceStateReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+            runCatching {
+                contentResolver.registerContentObserver(CalendarContract.Events.CONTENT_URI, true, calendarObserver)
+            }
+            glanceReceiversRegistered = true
+        }
     }
 
     override fun onStop() {
         super.onStop()
         vm.widgetHost.stopListening()
+        if (glanceReceiversRegistered) {
+            runCatching { unregisterReceiver(glanceStateReceiver) }
+            runCatching { contentResolver.unregisterContentObserver(calendarObserver) }
+            glanceReceiversRegistered = false
+        }
     }
 
     override fun onResume() {

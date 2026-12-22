@@ -35,19 +35,15 @@ class AtAGlanceRepository(private val context: Context) {
     private val _state = MutableStateFlow(AtAGlanceState(dateLine = formatCurrentDate()))
     val state: StateFlow<AtAGlanceState> = _state.asStateFlow()
 
-    private var lastRefreshMs = 0L
     private var lastWeatherFetchMs = 0L
     private var lastCityQuery = ""
     private var lastCelsius = true
 
     fun refresh(settings: LauncherSettings, forceWeather: Boolean = false) {
         if (!settings.atAGlanceEnabled && !forceWeather) return
-        val now = System.currentTimeMillis()
-        if (!forceWeather && now - lastRefreshMs < 60_000L && _state.value.dateLine.isNotEmpty()) {
-            return
-        }
-        lastRefreshMs = now
 
+        // Always refresh fast local sources immediately (battery, alarm, calendar, Bluetooth).
+        // Only the weather HTTP call is throttled (60-minute cache).
         scope.launch {
             val dateLine = formatCurrentDate()
             val (batteryPct, isCharging) = readBattery()
