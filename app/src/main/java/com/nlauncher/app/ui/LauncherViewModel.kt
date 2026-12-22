@@ -33,6 +33,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     val contactSearchRepo = app.contactSearchRepository
 
     val apps: StateFlow<List<AppEntry>> = appRepo.apps
+    val iconCacheVersion: StateFlow<Int> = appRepo.iconCacheVersion
     val settings: StateFlow<LauncherSettings> = prefsRepo.settings
     val homeItems: StateFlow<List<HomeItem>> = prefsRepo.homeItems
     val dockItems: StateFlow<List<AppRef>> = prefsRepo.dockItems

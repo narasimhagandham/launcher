@@ -84,7 +84,9 @@ class MainActivity : FragmentActivity() {
 
         setContent {
             val apps by vm.apps.collectAsState()
+            val iconCacheVersion by vm.iconCacheVersion.collectAsState()
             val settings by vm.settings.collectAsState()
+            val getIconAssets = remember(iconCacheVersion) { { entry: AppEntry -> vm.getIconAssets(entry) } }
             val homeItems by vm.homeItems.collectAsState()
             val dockItems by vm.dockItems.collectAsState()
             val suggestedApps by vm.suggestedApps.collectAsState()
@@ -250,7 +252,7 @@ class MainActivity : FragmentActivity() {
                         quickNote = quickNote,
                         listenerConnected = listenerConnected,
                         widgetHost = vm.widgetHost,
-                        getAssets = vm::getIconAssets,
+                        getAssets = getIconAssets,
                         onLaunchApp = vm::launchApp,
                         onLongPressApp = { entry, homeId ->
                             performHaptic()
@@ -313,7 +315,7 @@ class MainActivity : FragmentActivity() {
                             badges = badges,
                             settings = settings,
                             launchCounts = launchCounts,
-                            getAssets = vm::getIconAssets,
+                            getAssets = getIconAssets,
                             openKeyboardImmediately = settings.drawerOpenKeyboardOnSwipeUp,
                             hiddenUnlocked = hiddenUnlocked,
                             onRequestUnlockHidden = {
@@ -355,7 +357,7 @@ class MainActivity : FragmentActivity() {
                             launchCounts = launchCounts,
                             contactSearchRepo = vm.contactSearchRepo,
                             onUpdateSettings = vm::updateSettings,
-                            getAssets = vm::getIconAssets,
+                            getAssets = getIconAssets,
                             onClose = { showUniversalSearch = false },
                             onLaunchApp = vm::launchApp,
                             onLongPressApp = { entry ->
@@ -378,7 +380,7 @@ class MainActivity : FragmentActivity() {
                         FolderExpandedDialog(
                             folder = openFolder,
                             resolvedApps = resolved,
-                            getAssets = vm::getIconAssets,
+                            getAssets = getIconAssets,
                             badges = badges,
                             badgeStyle = settings.notificationBadgeStyle,
                             iconShape = settings.iconShape,
@@ -408,7 +410,7 @@ class MainActivity : FragmentActivity() {
                         }
                         AppPopupSheet(
                             app = entry,
-                            assets = vm.getIconAssets(entry),
+                            assets = getIconAssets(entry),
                             iconShape = settings.iconShape,
                             themedIcons = settings.themedIcons,
                             notificationInfo = badges[entry.packageName],

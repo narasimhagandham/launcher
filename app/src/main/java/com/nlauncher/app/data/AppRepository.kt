@@ -48,6 +48,9 @@ class AppRepository(private val context: Context) {
     val apps: StateFlow<List<AppEntry>> = _apps.asStateFlow()
 
     private val iconCache = ConcurrentHashMap<String, AppIconAssets>()
+    private val loadingIconKeys = ConcurrentHashMap.newKeySet<String>()
+    private val _iconCacheVersion = MutableStateFlow(0)
+    val iconCacheVersion: StateFlow<Int> = _iconCacheVersion.asStateFlow()
     @Volatile
     private var cachedUsageScores: Map<String, Long> = emptyMap()
     @Volatile
@@ -87,16 +90,17 @@ class AppRepository(private val context: Context) {
 
     fun refreshApps() {
         scope.launch {
-            val loaded = queryAllLaunchableApps()
+            val (loaded, activityInfos) = queryAllLaunchableAppsWithInfo()
             _apps.value = loaded
+            warmUpIcons(activityInfos)
         }
     }
 
-    private fun queryAllLaunchableApps(): List<AppEntry> {
+    private fun queryAllLaunchableAppsWithInfo(): Pair<List<AppEntry>, List<Pair<AppEntry, LauncherActivityInfo>>> {
         val myPackage = context.packageName
         val myHandle = Process.myUserHandle()
         val profiles = runCatching { userManager.userProfiles }.getOrDefault(listOf(myHandle))
-        val list = mutableListOf<AppEntry>()
+        val pairs = mutableListOf<Pair<AppEntry, LauncherActivityInfo>>()
 
         for (profile in profiles) {
             val serial = userManager.getSerialNumberForUser(profile)
@@ -122,26 +126,60 @@ class AppRepository(private val context: Context) {
                     userHandle = profile,
                     installTime = 0L,
                 )
-                list.add(entry)
+                pairs.add(entry to info)
             }
         }
-        return list.sortedWith(compareBy<AppEntry> { it.isWorkProfile }.thenBy { it.label.lowercase() })
+        val sortedPairs = pairs.sortedWith(
+            compareBy<Pair<AppEntry, LauncherActivityInfo>> { it.first.isWorkProfile }
+                .thenBy { it.first.label.lowercase() },
+        )
+        return sortedPairs.map { it.first } to sortedPairs
+    }
+
+    private fun warmUpIcons(activityInfos: List<Pair<AppEntry, LauncherActivityInfo>>) {
+        var loadedInBatch = 0
+        for ((entry, info) in activityInfos) {
+            if (iconCache.containsKey(entry.key)) continue
+            if (!loadingIconKeys.add(entry.key)) continue
+            val loaded = runCatching {
+                val drawable = info.getBadgedIcon(0)
+                extractIconAssets(drawable)
+            }.getOrNull()
+            loadingIconKeys.remove(entry.key)
+            if (loaded != null) {
+                iconCache[entry.key] = loaded
+                loadedInBatch++
+                if (loadedInBatch >= 16) {
+                    loadedInBatch = 0
+                    _iconCacheVersion.value++
+                }
+            }
+        }
+        if (loadedInBatch > 0) {
+            _iconCacheVersion.value++
+        }
     }
 
     fun getIconAssets(entry: AppEntry): AppIconAssets? {
         iconCache[entry.key]?.let { return it }
-        val handle = entry.userHandle ?: Process.myUserHandle()
-        val loaded = runCatching {
-            val activities = launcherApps.getActivityList(entry.packageName, handle)
-            val match = activities.firstOrNull { it.componentName.className == entry.activityName }
-                ?: activities.firstOrNull()
-            val drawable = match?.getBadgedIcon(0) ?: packageManager.getApplicationIcon(entry.packageName)
-            extractIconAssets(drawable)
-        }.getOrNull()
-        if (loaded != null) {
-            iconCache[entry.key] = loaded
+        if (loadingIconKeys.add(entry.key)) {
+            scope.launch {
+                val handle = entry.userHandle ?: Process.myUserHandle()
+                val loaded = runCatching {
+                    val activities = launcherApps.getActivityList(entry.packageName, handle)
+                    val match = activities.firstOrNull { it.componentName.className == entry.activityName }
+                        ?: activities.firstOrNull()
+                    val drawable = match?.getBadgedIcon(0) ?: packageManager.getApplicationIcon(entry.packageName)
+                    extractIconAssets(drawable)
+                }.getOrNull()
+                loadingIconKeys.remove(entry.key)
+                if (loaded != null) {
+                    iconCache[entry.key] = loaded
+                    _iconCacheVersion.value++
+                }
+            }
         }
-        return loaded
+        return null
     }
 
     suspend fun getShortcuts(entry: AppEntry): List<ShortcutInfo> = withContext(Dispatchers.IO) {

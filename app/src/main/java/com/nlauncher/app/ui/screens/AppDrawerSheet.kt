@@ -106,6 +106,7 @@ fun AppDrawerSheet(
 
     LaunchedEffect(openKeyboardImmediately) {
         if (openKeyboardImmediately) {
+            kotlinx.coroutines.delay(220L)
             runCatching { focusRequester.requestFocus() }
         }
     }
@@ -130,11 +131,11 @@ fun AppDrawerSheet(
     }
 
     val displayedApps = remember(baseApps, query, launchCounts) {
-        SearchEngine.filterAndRankApps(baseApps, query, launchCounts)
+        if (query.isBlank()) baseApps else SearchEngine.filterAndRankApps(baseApps, query, launchCounts)
     }
 
-    val letters = remember(displayedApps) {
-        displayedApps.mapNotNull { it.label.firstOrNull()?.uppercaseChar() }.distinct().sorted()
+    val letters = remember(baseApps) {
+        baseApps.mapNotNull { it.label.firstOrNull()?.uppercaseChar() }.distinct().sorted()
     }
 
     Surface(
