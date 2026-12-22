@@ -62,6 +62,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -107,6 +108,7 @@ import com.nlauncher.app.ui.components.FolderIconTile
 import com.nlauncher.app.ui.components.GoogleGLogo
 import com.nlauncher.app.ui.components.PixelGoogleSearchBar
 import com.nlauncher.app.ui.components.PixelSearchIntents
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.hypot
@@ -552,6 +554,7 @@ fun HomeScreen(
 
                                 // 2. Render App & Folder Items with direct finger drag-and-drop
                                 pageItems.filter { it !is HomeItem.Widget }.forEach { item ->
+                                    key(item.id) {
                                     val isDraggingThis = draggingItem?.id == item.id
                                     val baseX = colWidth * item.col
                                     val baseY = cellHeight * (item.row - startRow).coerceAtLeast(0)
@@ -615,12 +618,31 @@ fun HomeScreen(
                                                         }
 
                                                         var moved = false
+                                                        var popupShown = false
                                                         var totalOffset = Offset.Zero
-                                                        drag(longPress.id) { change ->
+                                                        val popupJob = if (item is HomeItem.App) {
+                                                            scope.launch {
+                                                                delay(220L)
+                                                                if (!moved && !popupShown) {
+                                                                    popupShown = true
+                                                                    resolveApp(item.appRef.packageName, item.appRef.key)?.let {
+                                                                        onLongPressApp(it, item.id)
+                                                                    }
+                                                                }
+                                                            }
+                                                        } else {
+                                                            null
+                                                        }
+                                                        val completed = drag(longPress.id) { change ->
+                                                            if (popupShown) {
+                                                                change.consume()
+                                                                return@drag
+                                                            }
                                                             val delta = change.positionChange()
                                                             totalOffset += delta
                                                             if (!moved && hypot(totalOffset.x.toDouble(), totalOffset.y.toDouble()) > 16.0) {
                                                                 moved = true
+                                                                popupJob?.cancel()
                                                                 draggingItem = item
                                                             }
                                                             if (moved) {
@@ -633,20 +655,21 @@ fun HomeScreen(
                                                                 hoverTargetCell = targetRow to targetCol
                                                             }
                                                         }
+                                                        popupJob?.cancel()
 
                                                         if (moved) {
                                                             val target = hoverTargetCell
                                                             draggingItem = null
                                                             dragPixelOffset = Offset.Zero
                                                             hoverTargetCell = null
-                                                            if (target != null && (target.first != item.row || target.second != item.col)) {
+                                                            if (completed && target != null && (target.first != item.row || target.second != item.col)) {
                                                                 onMoveHomeItem(item.id, workspacePage, target.first, target.second)
                                                             }
                                                         } else {
                                                             draggingItem = null
                                                             dragPixelOffset = Offset.Zero
                                                             hoverTargetCell = null
-                                                            if (item is HomeItem.App) {
+                                                            if (completed && !popupShown && item is HomeItem.App) {
                                                                 resolveApp(item.appRef.packageName, item.appRef.key)?.let {
                                                                     onLongPressApp(it, item.id)
                                                                 }
@@ -703,6 +726,7 @@ fun HomeScreen(
 
                                             is HomeItem.Widget -> Unit
                                         }
+                                    }
                                     }
                                 }
                             }

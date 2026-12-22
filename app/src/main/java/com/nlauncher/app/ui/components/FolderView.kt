@@ -40,8 +40,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -218,6 +221,7 @@ fun FolderExpandedDialog(
 ) {
     var editingTitle by remember { mutableStateOf(false) }
     var titleDraft by remember(folder.title) { mutableStateOf(folder.title) }
+    val scope = rememberCoroutineScope()
 
     Dialog(onDismissRequest = onDismiss) {
         Surface(
@@ -306,16 +310,36 @@ fun FolderExpandedDialog(
                                             }
                                         } else {
                                             var total = Offset.Zero
-                                            val completed = drag(longPress.id) { change ->
-                                                total += change.positionChange()
-                                                change.consume()
-                                                dragOffset = total
+                                            var moved = false
+                                            var popupShown = false
+                                            val popupJob = scope.launch {
+                                                delay(220L)
+                                                if (!moved && !popupShown) {
+                                                    popupShown = true
+                                                    currentOnLongPress(app)
+                                                }
                                             }
+                                            val completed = drag(longPress.id) { change ->
+                                                if (popupShown) {
+                                                    change.consume()
+                                                    return@drag
+                                                }
+                                                total += change.positionChange()
+                                                if (!moved && total.getDistance() > 16f) {
+                                                    moved = true
+                                                    popupJob.cancel()
+                                                }
+                                                if (moved) {
+                                                    change.consume()
+                                                    dragOffset = total
+                                                }
+                                            }
+                                            popupJob.cancel()
                                             dragOffset = Offset.Zero
                                             if (completed) {
                                                 if (total.getDistance() >= dragThresholdPx) {
                                                     currentOnRemove(app)
-                                                } else {
+                                                } else if (!popupShown) {
                                                     currentOnLongPress(app)
                                                 }
                                             }
