@@ -17,8 +17,11 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -50,6 +53,7 @@ fun DockRow(
     modifier: Modifier = Modifier,
 ) {
     val haptics = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
     var localEntries by remember { mutableStateOf(entries) }
     var draggingKey by remember { mutableStateOf<String?>(null) }
     var dragOffsetX by remember { mutableFloatStateOf(0f) }
@@ -122,12 +126,25 @@ fun DockRow(
                                     }
 
                                     var moved = false
+                                    var popupShown = false
                                     var totalOffset = Offset.Zero
+                                    val popupJob = scope.launch {
+                                        delay(220L)
+                                        if (!moved && !popupShown) {
+                                            popupShown = true
+                                            currentOnLongPress(app)
+                                        }
+                                    }
                                     val completed = drag(longPress.id) { change ->
+                                        if (popupShown) {
+                                            change.consume()
+                                            return@drag
+                                        }
                                         val delta = change.positionChange()
                                         totalOffset += delta
                                         if (!moved && hypot(totalOffset.x.toDouble(), totalOffset.y.toDouble()) > 16.0) {
                                             moved = true
+                                            popupJob.cancel()
                                             draggingKey = ref.key
                                         }
                                         if (moved) {
@@ -155,11 +172,12 @@ fun DockRow(
                                             }
                                         }
                                     }
+                                    popupJob.cancel()
 
                                     draggingKey = null
                                     dragOffsetX = 0f
 
-                                    if (completed && !moved) {
+                                    if (completed && !moved && !popupShown) {
                                         currentOnLongPress(app)
                                     }
                                 }
