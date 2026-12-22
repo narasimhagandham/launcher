@@ -77,8 +77,6 @@ data class LauncherSettings(
     val showHomeLabels: Boolean = true,
     val gridColumns: Int = 5,
     val gridRows: Int = 5,
-    val dockCount: Int = 5,
-    val dockSuggestions: Boolean = true,
     val lockHomeLayout: Boolean = false,
     val showBottomSearchBar: Boolean = true,
     val bottomSearchBarMode: BottomSearchBarMode = BottomSearchBarMode.MATERIAL_PIXEL,
@@ -90,7 +88,6 @@ data class LauncherSettings(
     val contactActionApps: Map<String, String> = emptyMap(),
     val showFavoriteContacts: Boolean = true,
     val favoriteContactOrder: List<String> = emptyList(),
-    val enabledSearchApps: Set<String> = DEFAULT_ENABLED_SEARCH_APPS,
     val atAGlanceEnabled: Boolean = true,
     val atAGlanceWeather: Boolean = true,
     val atAGlanceCalendar: Boolean = true,
@@ -122,16 +119,6 @@ data class LauncherSettings(
         ConnectedAppAction.CALL -> defaultCallApp
         ConnectedAppAction.CHAT -> defaultMessageApp
         ConnectedAppAction.VIDEO -> defaultVideoApp
-    }
-
-    companion object {
-        val DEFAULT_ENABLED_SEARCH_APPS = setOf(
-            "google",
-            "rapido",
-            "youtube",
-            "maps",
-            "playstore",
-        )
     }
 }
 

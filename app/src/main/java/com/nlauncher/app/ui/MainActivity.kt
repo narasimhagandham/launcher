@@ -65,8 +65,6 @@ class MainActivity : FragmentActivity() {
             val apps by vm.apps.collectAsState()
             val settings by vm.settings.collectAsState()
             val homeItems by vm.homeItems.collectAsState()
-            val dockItems by vm.dockItems.collectAsState()
-            val dockSlots by vm.resolvedDockSlots.collectAsState()
             val suggestedApps by vm.suggestedApps.collectAsState()
             val launchCounts by vm.launchCounts.collectAsState()
             val badges by vm.badges.collectAsState()
@@ -222,8 +220,6 @@ class MainActivity : FragmentActivity() {
                     HomeScreen(
                         apps = apps,
                         homeItems = homeItems,
-                        dockSlots = dockSlots,
-                        pinnedDockKeys = dockItems.map { it.key }.toSet(),
                         badges = badges,
                         atAGlance = atAGlance,
                         settings = settings,
@@ -370,7 +366,14 @@ class MainActivity : FragmentActivity() {
                                 performHaptic()
                                 popupTarget = entry to null
                             },
-                            onRemoveApp = { ref -> vm.removeAppFromFolder(openFolder.id, ref) },
+                            onRemoveApp = { entry ->
+                                if (settings.lockHomeLayout) {
+                                    Toast.makeText(this@MainActivity, "Home layout is locked", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    vm.moveAppOutOfFolderToHome(openFolder.id, entry)
+                                    activeFolderId = null
+                                }
+                            },
                         )
                     }
 
@@ -388,7 +391,6 @@ class MainActivity : FragmentActivity() {
                             showNotificationPreviews = settings.showNotificationPreviewsInPopup,
                             shortcuts = popupShortcuts,
                             isOnHome = isOnHome,
-                            isPinnedToDock = vm.isPinnedToDock(entry),
                             onDismiss = { popupTarget = null },
                             onOpenNotification = { pi -> runCatching { pi.send() } },
                             onClearNotifications = { vm.clearPackageNotifications(entry.packageName) },
@@ -408,15 +410,6 @@ class MainActivity : FragmentActivity() {
                                     } else {
                                         vm.pinToHome(entry)
                                     }
-                                }
-                            },
-                            onPinOrRemoveDock = {
-                                if (settings.lockHomeLayout) {
-                                    Toast.makeText(this@MainActivity, "Home layout is locked", Toast.LENGTH_SHORT).show()
-                                } else if (vm.isPinnedToDock(entry)) {
-                                    vm.removeFromDock(entry)
-                                } else {
-                                    vm.pinToDock(entry)
                                 }
                             },
                             onAppInfo = { vm.openAppInfo(entry) },

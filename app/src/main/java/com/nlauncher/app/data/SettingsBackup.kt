@@ -42,8 +42,6 @@ object SettingsBackup {
         put("showHomeLabels", s.showHomeLabels)
         put("gridColumns", s.gridColumns)
         put("gridRows", s.gridRows)
-        put("dockCount", s.dockCount)
-        put("dockSuggestions", s.dockSuggestions)
         put("lockHomeLayout", s.lockHomeLayout)
         put("showBottomSearchBar", s.showBottomSearchBar)
         put("bottomSearchBarMode", s.bottomSearchBarMode.name)
@@ -55,7 +53,6 @@ object SettingsBackup {
         put("contactActionApps", JSONObject().apply { s.contactActionApps.forEach { (k, v) -> put(k, v) } })
         put("showFavoriteContacts", s.showFavoriteContacts)
         put("favoriteContactOrder", JSONArray(s.favoriteContactOrder))
-        put("enabledSearchApps", JSONArray(s.enabledSearchApps.sorted()))
         put("atAGlanceEnabled", s.atAGlanceEnabled)
         put("atAGlanceWeather", s.atAGlanceWeather)
         put("atAGlanceCalendar", s.atAGlanceCalendar)
@@ -92,16 +89,6 @@ object SettingsBackup {
                 arr.optString(i).takeIf { it.isNotBlank() }?.let(hidden::add)
             }
         }
-        val searchAppsArr = obj.optJSONArray("enabledSearchApps")
-        val enabledSearchApps = if (searchAppsArr != null) {
-            buildSet {
-                for (i in 0 until searchAppsArr.length()) {
-                    searchAppsArr.optString(i).takeIf { it.isNotBlank() }?.let(::add)
-                }
-            }
-        } else {
-            defaults.enabledSearchApps
-        }
         val favOrderArr = obj.optJSONArray("favoriteContactOrder")
         val favoriteContactOrder = if (favOrderArr != null) {
             buildList {
@@ -121,8 +108,6 @@ object SettingsBackup {
             showHomeLabels = obj.optBoolean("showHomeLabels", defaults.showHomeLabels),
             gridColumns = obj.optInt("gridColumns", defaults.gridColumns).coerceIn(4, 6),
             gridRows = obj.optInt("gridRows", defaults.gridRows).coerceIn(4, 7),
-            dockCount = obj.optInt("dockCount", defaults.dockCount).coerceIn(4, 5),
-            dockSuggestions = obj.optBoolean("dockSuggestions", defaults.dockSuggestions),
             lockHomeLayout = obj.optBoolean("lockHomeLayout", defaults.lockHomeLayout),
             showBottomSearchBar = obj.optBoolean("showBottomSearchBar", defaults.showBottomSearchBar),
             bottomSearchBarMode = enumOrDefault(
@@ -143,7 +128,6 @@ object SettingsBackup {
             } ?: defaults.contactActionApps,
             showFavoriteContacts = obj.optBoolean("showFavoriteContacts", defaults.showFavoriteContacts),
             favoriteContactOrder = favoriteContactOrder,
-            enabledSearchApps = enabledSearchApps,
             atAGlanceEnabled = obj.optBoolean("atAGlanceEnabled", defaults.atAGlanceEnabled),
             atAGlanceWeather = obj.optBoolean("atAGlanceWeather", defaults.atAGlanceWeather),
             atAGlanceCalendar = obj.optBoolean("atAGlanceCalendar", defaults.atAGlanceCalendar),

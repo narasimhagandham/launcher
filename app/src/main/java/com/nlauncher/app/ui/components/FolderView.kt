@@ -3,6 +3,7 @@ package com.nlauncher.app.ui.components
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -43,6 +44,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -204,7 +207,7 @@ fun FolderExpandedDialog(
     onRenameFolder: (String) -> Unit,
     onLaunchApp: (AppEntry) -> Unit,
     onLongPressApp: (AppEntry) -> Unit,
-    onRemoveApp: (AppRef) -> Unit,
+    onRemoveApp: (AppEntry) -> Unit,
 ) {
     var editingTitle by remember { mutableStateOf(false) }
     var titleDraft by remember(folder.title) { mutableStateOf(folder.title) }
@@ -264,7 +267,24 @@ fun FolderExpandedDialog(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     items(resolvedApps, key = { it.key }) { app ->
-                        Box {
+                        val dragThresholdPx = with(LocalDensity.current) { 48.dp.toPx() }
+                        Box(
+                            modifier = Modifier.pointerInput(app.key) {
+                                // Long-press then drag out of the folder moves the app to the home screen.
+                                var dragged = 0f
+                                detectDragGesturesAfterLongPress(
+                                    onDragStart = { dragged = 0f },
+                                    onDrag = { change, amount ->
+                                        change.consume()
+                                        dragged += amount.getDistance()
+                                    },
+                                    onDragEnd = {
+                                        if (dragged >= dragThresholdPx) onRemoveApp(app) else onLongPressApp(app)
+                                    },
+                                    onDragCancel = {},
+                                )
+                            },
+                        ) {
                             AppIconTile(
                                 app = app,
                                 assets = getAssets(app),
@@ -280,22 +300,9 @@ fun FolderExpandedDialog(
                                     onLaunchApp(app)
                                     onDismiss()
                                 },
-                                onLongClick = { onLongPressApp(app) },
+                                onLongClick = {},
                                 modifier = Modifier.fillMaxWidth(),
                             )
-                            IconButton(
-                                onClick = { onRemoveApp(app.ref) },
-                                modifier = Modifier
-                                    .align(Alignment.TopStart)
-                                    .size(22.dp)
-                                    .background(MaterialTheme.colorScheme.surfaceContainer, CircleShape),
-                            ) {
-                                Icon(
-                                    Icons.Rounded.Close,
-                                    contentDescription = "Remove from folder",
-                                    modifier = Modifier.size(12.dp),
-                                )
-                            }
                         }
                     }
                 }

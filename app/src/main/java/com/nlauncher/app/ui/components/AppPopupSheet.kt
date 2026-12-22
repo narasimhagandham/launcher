@@ -62,14 +62,12 @@ fun AppPopupSheet(
     showNotificationPreviews: Boolean,
     shortcuts: List<ShortcutInfo>,
     isOnHome: Boolean,
-    isPinnedToDock: Boolean,
     onDismiss: () -> Unit,
     onOpenNotification: (android.app.PendingIntent) -> Unit,
     onClearNotifications: () -> Unit,
     onShortcutClick: (ShortcutInfo) -> Unit,
     onMoveOnHome: (() -> Unit)? = null,
     onPinOrRemoveHome: () -> Unit,
-    onPinOrRemoveDock: () -> Unit,
     onAppInfo: () -> Unit,
     onHideApp: () -> Unit,
     onUninstall: () -> Unit,
@@ -244,7 +242,7 @@ fun AppPopupSheet(
                 }
             }
 
-            // Home & Dock placement actions
+            // Home placement actions
             Spacer(modifier = Modifier.height(14.dp))
             Surface(
                 shape = RoundedCornerShape(20.dp),
@@ -268,15 +266,6 @@ fun AppPopupSheet(
                         title = if (isOnHome) "Remove from Home screen" else "Add to Home screen",
                         onClick = {
                             onPinOrRemoveHome()
-                            onDismiss()
-                        },
-                    )
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
-                    PopupActionRow(
-                        icon = if (isPinnedToDock) Icons.Rounded.Dock else Icons.Rounded.PushPin,
-                        title = if (isPinnedToDock) "Unpin from Dock" else "Pin to Dock",
-                        onClick = {
-                            onPinOrRemoveDock()
                             onDismiss()
                         },
                     )

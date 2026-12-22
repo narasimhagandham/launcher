@@ -115,8 +115,6 @@ import kotlin.math.roundToInt
 fun HomeScreen(
     apps: List<AppEntry>,
     homeItems: List<HomeItem>,
-    dockSlots: List<AppEntry?>,
-    pinnedDockKeys: Set<String>,
     badges: Map<String, PackageNotificationInfo>,
     atAGlance: AtAGlanceState,
     settings: LauncherSettings,
@@ -709,7 +707,7 @@ fun HomeScreen(
                 }
             }
 
-            // Bottom Dock + Persistent Pixel Google Search Bar (hidden on Feed page)
+            // Persistent Pixel Google Search Bar (hidden on Feed page)
             if (!onFeedPage) {
                 if (maxHomePage > 0) {
                     Row(
@@ -730,43 +728,6 @@ fun HomeScreen(
                                         if (active) Color.White else Color.White.copy(alpha = 0.45f),
                                     ),
                             )
-                        }
-                    }
-                }
-
-                // Clean Pixel Dock (no background container/style)
-                Row(
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 4.dp),
-                ) {
-                    dockSlots.forEach { slotApp ->
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            if (slotApp != null) {
-                                val isSuggested = settings.dockSuggestions && slotApp.key !in pinnedDockKeys &&
-                                    dockSlots.count { it != null } > pinnedDockKeys.size
-                                AppIconTile(
-                                    app = slotApp,
-                                    assets = getAssets(slotApp),
-                                    notificationCount = badges[slotApp.packageName]?.count ?: 0,
-                                    badgeStyle = settings.notificationBadgeStyle,
-                                    iconShape = settings.iconShape,
-                                    themedIcons = settings.themedIcons,
-                                    iconSize = (54f * settings.iconScale).dp,
-                                    showLabel = false,
-                                    allowLongNames = false,
-                                    onWallpaper = true,
-                                    isSuggested = isSuggested,
-                                    onClick = { onLaunchApp(slotApp) },
-                                    onLongClick = { onLongPressApp(slotApp, null) },
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
-                            }
                         }
                     }
                 }

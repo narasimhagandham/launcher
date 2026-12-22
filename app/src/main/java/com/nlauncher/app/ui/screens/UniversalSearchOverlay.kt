@@ -204,11 +204,6 @@ fun UniversalSearchOverlay(
     val settingsJumps = remember(query) { SearchEngine.matchSettingsJumps(query) }
     val isPhoneQuery = remember(query) { ContactSearchRepository.isPhoneNumberQuery(query) }
     val installedPackages = remember(apps) { apps.map { it.packageName }.toSet() }
-    val activeProviders = remember(settings.enabledSearchApps, installedPackages) {
-        SearchEngine.universalSearchAppProviders.filter { provider ->
-            provider.id in settings.enabledSearchApps && provider.packageName in installedPackages
-        }
-    }
     val notificationMatches = remember(badges, query, apps) {
         val q = query.trim().lowercase()
         if (q.length < 2) {
@@ -719,56 +714,6 @@ fun UniversalSearchOverlay(
                         }
                     }
                 }
-
-                // Configured Quick-Search Apps (Rapido, Google, YouTube, Maps, Play Store, etc.)
-                if (query.isNotBlank() && activeProviders.isNotEmpty()) {
-                    item {
-                        Text(
-                            text = "Search in apps",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(start = 4.dp, top = 4.dp),
-                        )
-                    }
-                    val encoded = Uri.encode(query)
-                    items(activeProviders, key = { it.id }) { provider ->
-                        Surface(
-                            shape = RoundedCornerShape(18.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    launchAppSearch(context, provider, query, encoded, provider.packageName in installedPackages)
-                                    onClose()
-                                },
-                        ) {
-                            ListItem(
-                                leadingContent = {
-                                    Icon(
-                                        Icons.Rounded.Public,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                    )
-                                },
-                                headlineContent = {
-                                    Text(
-                                        text = "Search \"${query.trim()}\" in ${provider.name}",
-                                        fontWeight = FontWeight.Medium,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                },
-                                supportingContent = {
-                                    Text(
-                                        text = provider.subtitle,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                },
-                            )
-                        }
-                    }
-                }
             }
         }
     }
@@ -1096,51 +1041,3 @@ private fun ContactActionButton(
     }
 }
 
-private fun launchAppSearch(
-    context: Context,
-    provider: com.nlauncher.app.data.UniversalSearchAppProvider,
-    rawQuery: String,
-    encodedQuery: String,
-    isInstalled: Boolean,
-) {
-    val template = provider.urlTemplate
-    if (template != null) {
-        val url = template.replace("{query}", encodedQuery)
-        if (isInstalled) {
-            val pkgIntent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
-                setPackage(provider.packageName)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            if (runCatching { context.startActivity(pkgIntent); true }.getOrDefault(false)) return
-        }
-        val browserIntent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        runCatching { context.startActivity(browserIntent) }
-        return
-    }
-
-    runCatching {
-        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-        cm?.setPrimaryClip(ClipData.newPlainText("search", rawQuery.trim()))
-    }
-    val pm = context.packageManager
-    val launchIntent = (
-        pm.getLaunchIntentForPackage(provider.packageName)
-            ?: pm.queryIntentActivities(
-                Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(provider.packageName),
-                0,
-            ).firstOrNull()?.activityInfo?.let { ai ->
-                Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-                    .setClassName(ai.packageName, ai.name)
-            }
-        )?.apply {
-        putExtra(Intent.EXTRA_TEXT, rawQuery.trim())
-        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    }
-    if (launchIntent != null && runCatching { context.startActivity(launchIntent); true }.getOrDefault(false)) {
-        Toast.makeText(context, "Copied \"$rawQuery\" · opening ${provider.name}", Toast.LENGTH_SHORT).show()
-    } else {
-        Toast.makeText(context, "${provider.name} is not installed", Toast.LENGTH_SHORT).show()
-    }
-}

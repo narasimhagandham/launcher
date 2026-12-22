@@ -132,6 +132,16 @@ class AtAGlanceRepository(private val context: Context) {
                     val begin = cursor.getLong(1)
                     val allDay = cursor.getInt(2) == 1
                     val timeStr = if (allDay) {
+                        // All-day events are stored as UTC midnight; compare by calendar date, not instant.
+                        val utc = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"))
+                            .apply { timeInMillis = begin }
+                        val eventDay = java.time.LocalDate.of(
+                            utc.get(java.util.Calendar.YEAR),
+                            utc.get(java.util.Calendar.MONTH) + 1,
+                            utc.get(java.util.Calendar.DAY_OF_MONTH),
+                        )
+                        val today = java.time.LocalDate.now()
+                        if (eventDay.isAfter(today)) continue
                         "Today"
                     } else {
                         SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(begin))

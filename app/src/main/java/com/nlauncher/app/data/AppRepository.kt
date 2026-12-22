@@ -231,31 +231,6 @@ class AppRepository(private val context: Context) {
             .take(limit)
     }
 
-    fun suggestDefaultDock(allApps: List<AppEntry>, count: Int): List<AppRef> {
-        val personal = allApps.filter { !it.isWorkProfile }
-        val preferredPackages = listOf(
-            listOf("com.google.android.dialer", "com.android.dialer", "com.motorola.dialer"),
-            listOf("com.google.android.apps.messaging", "com.android.messaging", "com.android.mms"),
-            listOf("com.android.chrome", "org.mozilla.firefox", "com.brave.browser"),
-            listOf("com.motorola.camera3", "com.motorola.camera2", "com.google.android.GoogleCamera", "com.android.camera2"),
-            listOf("com.android.vending", "com.google.android.gm", "com.google.android.apps.photos"),
-        )
-        val picks = mutableListOf<AppRef>()
-        for (candidates in preferredPackages) {
-            val found = personal.firstOrNull { app -> candidates.any { it == app.packageName } }
-            if (found != null && picks.none { it.packageName == found.packageName }) {
-                picks.add(found.ref)
-            }
-        }
-        for (app in personal) {
-            if (picks.size >= count) break
-            if (picks.none { it.packageName == app.packageName }) {
-                picks.add(app.ref)
-            }
-        }
-        return picks.take(count)
-    }
-
     fun suggestDefaultHomeApps(allApps: List<AppEntry>, dockApps: List<AppRef>): List<HomeItem> {
         val dockPkgs = dockApps.map { it.packageName }.toSet()
         val personal = allApps.filter { !it.isWorkProfile && it.packageName !in dockPkgs }

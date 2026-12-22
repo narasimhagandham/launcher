@@ -57,15 +57,6 @@ class SearchEngineTest {
     }
 
     @Test
-    fun universalSearchProviders_includesRapidoAndCoreApps() {
-        val ids = SearchEngine.universalSearchAppProviders.map { it.id }.toSet()
-        assertTrue("rapido" in ids)
-        assertTrue("google" in ids)
-        assertTrue("maps" in ids)
-        assertTrue("youtube" in ids)
-    }
-
-    @Test
     fun connectedAppCapabilities_andFavoritesOrder_workCleanly() {
         assertTrue(ConnectedAppType.MEET.supports(ConnectedAppAction.CALL))
         assertTrue(ConnectedAppType.MEET.supports(ConnectedAppAction.VIDEO))

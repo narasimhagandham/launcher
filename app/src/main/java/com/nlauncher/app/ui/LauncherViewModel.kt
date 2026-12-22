@@ -50,34 +50,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         appRepo.getSuggestedApps(allApps, counts, s.hiddenPackages, limit = 5)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val resolvedDockSlots: StateFlow<List<AppEntry?>> = combine(
-        apps,
-        dockItems,
-        settings,
-        launchCounts,
-    ) { allApps, pinned, s, counts ->
-        val visible = allApps.filter { it.packageName !in s.hiddenPackages }
-        val appMap = visible.associateBy { it.key }
-        val slots = MutableList<AppEntry?>(s.dockCount) { null }
-        val pinnedResolved = pinned.mapNotNull { ref ->
-            appMap[ref.key] ?: visible.firstOrNull { it.packageName == ref.packageName }
-        }.take(s.dockCount)
-        pinnedResolved.forEachIndexed { i, entry -> slots[i] = entry }
-
-        if (s.dockSuggestions) {
-            val usedKeys = pinnedResolved.map { it.key }.toSet()
-            val candidates = appRepo.getSuggestedApps(visible, counts, s.hiddenPackages, limit = 10)
-                .filter { it.key !in usedKeys }
-            var cIdx = 0
-            for (i in slots.indices) {
-                if (slots[i] == null && cIdx < candidates.size) {
-                    slots[i] = candidates[cIdx++]
-                }
-            }
-        }
-        slots
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-
     init {
         viewModelScope.launch {
             settings
@@ -107,8 +79,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             apps.collect { loaded ->
                 if (loaded.isNotEmpty() && !prefsRepo.hasInitializedDefaultLayout) {
-                    val defaultDock = appRepo.suggestDefaultDock(loaded, prefsRepo.settings.value.dockCount)
-                    prefsRepo.setDockItems(defaultDock)
+                    prefsRepo.setDockItems(emptyList())
                     prefsRepo.setHomeItems(emptyList())
                     prefsRepo.markInitialized()
                 }
@@ -269,7 +240,28 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun removeAppFromFolder(folderId: String, appRef: AppRef) {
-        val updated = homeItems.value.mapNotNull { item ->
+        prefsRepo.setHomeItems(homeItemsWithoutFolderApp(homeItems.value, folderId, appRef))
+    }
+
+    fun moveAppOutOfFolderToHome(folderId: String, entry: AppEntry) {
+        val current = homeItemsWithoutFolderApp(homeItems.value, folderId, entry.ref).toMutableList()
+        val s = settings.value
+        val folderPage = (homeItems.value.firstOrNull { it.id == folderId })?.page ?: 0
+        val (page, row, col) = findFirstOpenCell(current, folderPage, s.gridRows, s.gridColumns, s.atAGlanceEnabled)
+        current.add(
+            HomeItem.App(
+                id = "app_${UUID.randomUUID()}",
+                page = page,
+                row = row,
+                col = col,
+                appRef = entry.ref,
+            ),
+        )
+        prefsRepo.setHomeItems(current)
+    }
+
+    private fun homeItemsWithoutFolderApp(items: List<HomeItem>, folderId: String, appRef: AppRef): List<HomeItem> =
+        items.mapNotNull { item ->
             if (item is HomeItem.Folder && item.id == folderId) {
                 val remaining = item.items.filterNot { it.key == appRef.key }
                 when {
@@ -287,27 +279,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 item
             }
         }
-        prefsRepo.setHomeItems(updated)
-    }
-
-    fun pinToDock(entry: AppEntry) {
-        val current = dockItems.value.toMutableList()
-        if (current.any { it.key == entry.key }) return
-        val maxDock = settings.value.dockCount
-        if (current.size >= maxDock) {
-            current[current.lastIndex] = entry.ref
-        } else {
-            current.add(entry.ref)
-        }
-        prefsRepo.setDockItems(current)
-    }
-
-    fun removeFromDock(entry: AppEntry) {
-        prefsRepo.setDockItems(dockItems.value.filterNot { it.packageName == entry.packageName })
-    }
-
-    fun isPinnedToDock(entry: AppEntry): Boolean =
-        dockItems.value.any { it.packageName == entry.packageName }
 
     fun addWidgetToHome(appWidgetId: Int, provider: WidgetProviderItem, preferredPage: Int) {
         val s = settings.value
@@ -316,7 +287,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         val screenHeightDp = dm.heightPixels / dm.density
         val cellWidthDp = ((screenWidthDp - 28f) / s.gridColumns).coerceAtLeast(40f)
         val visibleRows = (s.gridRows - if (s.atAGlanceEnabled) 1 else 0).coerceAtLeast(3)
-        // Reserve room for status bar, At a Glance, dock and search bar
+        // Reserve room for status bar, At a Glance and search bar
         val cellHeightDp = ((screenHeightDp - 320f) / visibleRows).coerceAtLeast(72f)
         val maxSpanY = (s.gridRows - if (s.atAGlanceEnabled) 1 else 0).coerceAtLeast(1)
         val spanX = if (provider.minWidthDp > 0) {
@@ -396,8 +367,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         prefsRepo.resetLayout()
         val loaded = apps.value
         if (loaded.isNotEmpty()) {
-            val defaultDock = appRepo.suggestDefaultDock(loaded, settings.value.dockCount)
-            prefsRepo.setDockItems(defaultDock)
             prefsRepo.setHomeItems(emptyList())
             prefsRepo.markInitialized()
         }

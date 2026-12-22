@@ -212,10 +212,6 @@ fun SettingsScreen(
     var showCityDialog by remember { mutableStateOf(false) }
     var showResetConfirm by remember { mutableStateOf(false) }
     var expandedSection by remember { mutableStateOf<String?>(null) }
-    val installedSearchProviders = remember(apps) {
-        val installed = apps.map { it.packageName }.toSet()
-        SearchEngine.universalSearchAppProviders.filter { it.packageName in installed }
-    }
     val installedConnectedApps = remember(apps) {
         val installed = apps.map { it.packageName }.toSet()
         ConnectedAppType.entries.filter { type ->
@@ -448,21 +444,6 @@ fun SettingsScreen(
                         onSelect = { rows -> onUpdateSettings { it.copy(gridRows = rows) } },
                     )
                     HorizontalDivider()
-                    EnumPickerRow(
-                        title = "Dock slots",
-                        selected = settings.dockCount,
-                        values = listOf(4, 5),
-                        labelOf = { "$it apps" },
-                        onSelect = { d -> onUpdateSettings { it.copy(dockCount = d) } },
-                    )
-                    HorizontalDivider()
-                    SwitchRow(
-                        title = "Dock app suggestions",
-                        subtitle = "Auto-fill open dock slots with smart suggestions",
-                        checked = settings.dockSuggestions,
-                        onCheckedChange = { v -> onUpdateSettings { it.copy(dockSuggestions = v) } },
-                    )
-                    HorizontalDivider()
                     SwitchRow(
                         title = "At a Glance",
                         subtitle = "Date, weather, calendar events & alarm on Home",
@@ -489,58 +470,6 @@ fun SettingsScreen(
                         checked = settings.allowHomeRotation,
                         onCheckedChange = { v -> onUpdateSettings { it.copy(allowHomeRotation = v) } },
                     )
-                }
-            }
-
-            // Universal Search Apps (Rapido, Google, Maps, YouTube, etc.)
-            section(icon = Icons.Rounded.Search, title = "Universal Search Apps") {
-                SettingsGroupCard {
-                    if (installedSearchProviders.isEmpty()) {
-                        Text(
-                            text = "None of the supported search apps are installed on this device.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(16.dp),
-                        )
-                    }
-                    installedSearchProviders.forEachIndexed { idx, provider ->
-                        if (idx > 0) HorizontalDivider()
-                        val checked = provider.id in settings.enabledSearchApps
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    onUpdateSettings { s ->
-                                        val next = if (checked) {
-                                            s.enabledSearchApps - provider.id
-                                        } else {
-                                            s.enabledSearchApps + provider.id
-                                        }
-                                        s.copy(enabledSearchApps = next)
-                                    }
-                                }
-                                .padding(horizontal = 16.dp, vertical = 10.dp),
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(text = provider.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-                                Text(text = provider.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            Checkbox(
-                                checked = checked,
-                                onCheckedChange = { isChecked ->
-                                    onUpdateSettings { s ->
-                                        val next = if (isChecked) {
-                                            s.enabledSearchApps + provider.id
-                                        } else {
-                                            s.enabledSearchApps - provider.id
-                                        }
-                                        s.copy(enabledSearchApps = next)
-                                    }
-                                },
-                            )
-                        }
-                    }
                 }
             }
 
@@ -717,7 +646,7 @@ fun SettingsScreen(
                 SettingsGroupCard {
                     ActionRow(
                         title = "Export backup",
-                        subtitle = "Save Home layout, dock & settings as JSON",
+                        subtitle = "Save Home layout & settings as JSON",
                         icon = Icons.Rounded.Backup,
                         onClick = { exportLauncher.launch("n-launcher-backup.json") },
                     )
@@ -731,7 +660,7 @@ fun SettingsScreen(
                     HorizontalDivider()
                     ActionRow(
                         title = "Reset Home layout",
-                        subtitle = "Restore default Pixel dock and home icons",
+                        subtitle = "Reset the Home screen to an empty layout",
                         icon = Icons.Rounded.RestartAlt,
                         onClick = { showResetConfirm = true },
                     )
@@ -834,7 +763,7 @@ fun SettingsScreen(
         AlertDialog(
             onDismissRequest = { showResetConfirm = false },
             title = { Text("Reset Home layout?") },
-            text = { Text("This restores the default Pixel dock and Home icons while keeping your settings.") },
+            text = { Text("This clears all Home icons and widgets while keeping your settings.") },
             confirmButton = {
                 Button(onClick = {
                     onResetLayout()
