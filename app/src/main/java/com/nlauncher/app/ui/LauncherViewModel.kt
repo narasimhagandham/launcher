@@ -220,6 +220,21 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 if (fIdx >= 0) list[fIdx] = updatedFolder
                 prefsRepo.setHomeItems(list)
                 return
+            } else if (item is HomeItem.Folder && (occupant is HomeItem.App || occupant is HomeItem.Folder)) {
+                val occIdx = list.indexOfFirst { it.id == occupant.id }
+                val oldPage = item.page
+                val oldRow = item.row
+                val oldCol = item.col
+                list[idx] = item.copy(page = occupant.page, row = occupant.row, col = occupant.col)
+                if (occIdx >= 0) {
+                    list[occIdx] = when (occupant) {
+                        is HomeItem.App -> occupant.copy(page = oldPage, row = oldRow, col = oldCol)
+                        is HomeItem.Folder -> occupant.copy(page = oldPage, row = oldRow, col = oldCol)
+                        is HomeItem.Widget -> occupant
+                    }
+                }
+                prefsRepo.setHomeItems(list)
+                return
             }
             return
         }

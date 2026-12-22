@@ -57,6 +57,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -111,17 +114,25 @@ fun FolderIconTile(
         Box(modifier = Modifier.size(iconSize)) {
             // Translucent Material 3 Pixel folder container with 2x2 preview icons
             Box(
+                contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .size(iconSize)
                     .clip(shape)
                     .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.78f), shape)
                     .border(1.dp, Color.White.copy(alpha = 0.25f), shape)
-                    .padding(7.dp),
+                    .padding(6.dp),
             ) {
                 val preview = resolvedApps.take(4)
-                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                val miniSize = ((iconSize - 16.dp) / 2).coerceAtLeast(10.dp)
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
                     for (r in 0..1) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
                             for (c in 0..1) {
                                 val item = preview.getOrNull(r * 2 + c)
                                 if (item != null) {
@@ -131,11 +142,11 @@ fun FolderIconTile(
                                         shape = shape,
                                         themedIcons = themedIcons,
                                         modifier = Modifier
-                                            .size((iconSize - 18.dp) / 2)
+                                            .size(miniSize)
                                             .clip(shape),
                                     )
                                 } else {
-                                    Spacer(modifier = Modifier.size((iconSize - 18.dp) / 2))
+                                    Spacer(modifier = Modifier.size(miniSize))
                                 }
                             }
                         }
@@ -213,6 +224,7 @@ fun FolderExpandedDialog(
     badgeStyle: BadgeStyle,
     iconShape: IconShape,
     themedIcons: Boolean,
+    lockLayout: Boolean = false,
     onDismiss: () -> Unit,
     onRenameFolder: (String) -> Unit,
     onLaunchApp: (AppEntry) -> Unit,
@@ -238,6 +250,13 @@ fun FolderExpandedDialog(
                             onValueChange = { titleDraft = it },
                             singleLine = true,
                             shape = RoundedCornerShape(16.dp),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                            keyboardActions = KeyboardActions(
+                                onDone = {
+                                    onRenameFolder(titleDraft)
+                                    editingTitle = false
+                                },
+                            ),
                             modifier = Modifier.weight(1f),
                         )
                         IconButton(onClick = {
@@ -279,11 +298,12 @@ fun FolderExpandedDialog(
                 ) {
                     items(resolvedApps, key = { it.key }) { app ->
                         val dragThresholdPx = with(LocalDensity.current) { 40.dp.toPx() }
-                        var dragOffset by remember { mutableStateOf(Offset.Zero) }
+                        var dragOffset by remember(app.key) { mutableStateOf(Offset.Zero) }
                         val currentOnLaunch by rememberUpdatedState(onLaunchApp)
                         val currentOnDismiss by rememberUpdatedState(onDismiss)
                         val currentOnRemove by rememberUpdatedState(onRemoveApp)
                         val currentOnLongPress by rememberUpdatedState(onLongPressApp)
+                        val currentLocked by rememberUpdatedState(lockLayout)
                         Box(
                             modifier = Modifier
                                 .zIndex(if (dragOffset != Offset.Zero) 10f else 0f)
@@ -308,12 +328,14 @@ fun FolderExpandedDialog(
                                                 currentOnLaunch(app)
                                                 currentOnDismiss()
                                             }
+                                        } else if (currentLocked) {
+                                            currentOnLongPress(app)
                                         } else {
                                             var total = Offset.Zero
                                             var moved = false
                                             var popupShown = false
                                             val popupJob = scope.launch {
-                                                delay(220L)
+                                                delay(320L)
                                                 if (!moved && !popupShown) {
                                                     popupShown = true
                                                     currentOnLongPress(app)

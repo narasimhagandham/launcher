@@ -385,11 +385,14 @@ class MainActivity : FragmentActivity() {
                             badgeStyle = settings.notificationBadgeStyle,
                             iconShape = settings.iconShape,
                             themedIcons = settings.themedIcons,
+                            lockLayout = settings.lockHomeLayout,
                             onDismiss = { activeFolderId = null },
                             onRenameFolder = { newTitle -> vm.renameFolder(openFolder.id, newTitle) },
                             onLaunchApp = vm::launchApp,
                             onLongPressApp = { entry ->
                                 performHaptic()
+                                // Close the Dialog window first so AppPopupSheet is never hidden behind it.
+                                activeFolderId = null
                                 popupTarget = entry to null
                             },
                             onRemoveApp = { entry ->
