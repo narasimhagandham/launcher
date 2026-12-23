@@ -89,6 +89,7 @@ class SettingsBackupTest {
     fun importBackupJson_flattensLegacyFoldersToApps() {
         val json = """
             {
+              "settings": {},
               "homeItems": [
                 {
                   "id": "f1",
