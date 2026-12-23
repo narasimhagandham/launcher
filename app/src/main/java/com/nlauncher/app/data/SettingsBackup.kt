@@ -196,11 +196,6 @@ object SettingsBackup {
                         .put("cls", item.appRef.activityName)
                         .put("serial", item.appRef.profileSerial)
                 }
-                is HomeItem.Folder -> {
-                    obj.put("type", "folder")
-                        .put("title", item.title)
-                        .put("items", encodeAppRefArray(item.items))
-                }
                 is HomeItem.Widget -> {
                     obj.put("type", "widget")
                         .put("spanX", item.spanX)
@@ -240,17 +235,22 @@ object SettingsBackup {
                     }
                 }
                 "folder" -> {
-                    val title = o.optString("title", "Folder")
+                    // Folders have been removed; flatten any legacy saved folder into app icons.
                     val items = decodeAppRefArray(o.optJSONArray("items"))
-                    if (items.isNotEmpty()) {
+                    items.forEachIndexed { idx, appRef ->
+                        val itemId = if (idx == 0) id else "${id}_app_$idx"
+                        val (targetPage, targetRow, targetCol) = if (idx == 0) {
+                            Triple(page, row, col)
+                        } else {
+                            findNextOpenCellForMigration(result, page)
+                        }
                         result.add(
-                            HomeItem.Folder(
-                                id = id,
-                                page = page,
-                                row = row,
-                                col = col,
-                                title = title,
-                                items = items,
+                            HomeItem.App(
+                                id = itemId,
+                                page = targetPage,
+                                row = targetRow,
+                                col = targetCol,
+                                appRef = appRef,
                             ),
                         )
                     }
@@ -278,6 +278,29 @@ object SettingsBackup {
             }
         }
         return result
+    }
+
+    private fun findNextOpenCellForMigration(existing: List<HomeItem>, preferredPage: Int): Triple<Int, Int, Int> {
+        val cols = 4
+        val rows = 6
+        for (p in preferredPage..(preferredPage + 5)) {
+            val startRow = if (p == 0) 1 else 0
+            for (r in startRow until rows) {
+                for (c in 0 until cols) {
+                    val occupied = existing.any { item ->
+                        if (item.page != p) {
+                            false
+                        } else if (item is HomeItem.Widget) {
+                            r in item.row until (item.row + item.spanY) && c in item.col until (item.col + item.spanX)
+                        } else {
+                            item.row == r && item.col == c
+                        }
+                    }
+                    if (!occupied) return Triple(p, r, c)
+                }
+            }
+        }
+        return Triple(preferredPage + 1, 0, 0)
     }
 
     private inline fun <reified T : Enum<T>> enumOrDefault(name: String, default: T): T =

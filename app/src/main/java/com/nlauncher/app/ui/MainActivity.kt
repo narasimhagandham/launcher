@@ -50,7 +50,6 @@ import com.nlauncher.app.data.HomeItem
 import com.nlauncher.app.data.WidgetProviderItem
 import com.nlauncher.app.service.NLockAccessibilityService
 import com.nlauncher.app.ui.components.AppPopupSheet
-import com.nlauncher.app.ui.components.FolderExpandedDialog
 import com.nlauncher.app.ui.components.PixelSearchIntents
 import com.nlauncher.app.ui.screens.AppDrawerSheet
 import com.nlauncher.app.ui.screens.HomeScreen
@@ -101,7 +100,6 @@ class MainActivity : FragmentActivity() {
             var showAppDrawer by remember { mutableStateOf(false) }
             var showUniversalSearch by remember { mutableStateOf(false) }
             var showWidgetPickerForPage by remember { mutableStateOf<Int?>(null) }
-            var activeFolderId by remember { mutableStateOf<String?>(null) }
             var popupTarget by remember { mutableStateOf<Pair<AppEntry, String?>?>(null) }
             var popupShortcuts by remember { mutableStateOf<List<ShortcutInfo>>(emptyList()) }
             var hiddenUnlocked by remember { mutableStateOf(false) }
@@ -208,7 +206,6 @@ class MainActivity : FragmentActivity() {
                     showAppDrawer = false
                     showUniversalSearch = false
                     showWidgetPickerForPage = null
-                    activeFolderId = null
                     popupTarget = null
                     hiddenUnlocked = false
                 }
@@ -219,14 +216,13 @@ class MainActivity : FragmentActivity() {
                 popupShortcuts = if (target != null) vm.getShortcuts(target) else emptyList()
             }
 
-            BackHandler(enabled = showAppDrawer || showUniversalSearch || activeFolderId != null) {
+            BackHandler(enabled = showAppDrawer || showUniversalSearch) {
                 when {
                     showUniversalSearch -> showUniversalSearch = false
                     showAppDrawer -> {
                         showAppDrawer = false
                         hiddenUnlocked = false
                     }
-                    activeFolderId != null -> activeFolderId = null
                 }
             }
 
@@ -258,7 +254,6 @@ class MainActivity : FragmentActivity() {
                             performHaptic()
                             popupTarget = entry to homeId
                         },
-                        onOpenFolder = { folder -> activeFolderId = folder.id },
                         onMoveHomeItem = vm::moveHomeItem,
                         onResizeWidget = vm::resizeWidget,
                         onRemoveHomeItem = vm::removeHomeItem,
@@ -363,45 +358,6 @@ class MainActivity : FragmentActivity() {
                             onLongPressApp = { entry ->
                                 performHaptic()
                                 popupTarget = entry to null
-                            },
-                        )
-                    }
-
-                    // Expanded Folder Dialog
-                    val openFolder = homeItems.filterIsInstance<HomeItem.Folder>()
-                        .firstOrNull { it.id == activeFolderId }
-                    if (openFolder != null) {
-                        val appMap = apps.associateBy { it.key }
-                        val appByPkg = apps.groupBy { it.packageName }.mapValues { it.value.first() }
-                        val resolved = openFolder.items.mapNotNull { ref ->
-                            appMap[ref.key] ?: appByPkg[ref.packageName]
-                        }.filter { it.packageName !in settings.hiddenPackages }
-
-                        FolderExpandedDialog(
-                            folder = openFolder,
-                            resolvedApps = resolved,
-                            getAssets = getIconAssets,
-                            badges = badges,
-                            badgeStyle = settings.notificationBadgeStyle,
-                            iconShape = settings.iconShape,
-                            themedIcons = settings.themedIcons,
-                            lockLayout = settings.lockHomeLayout,
-                            onDismiss = { activeFolderId = null },
-                            onRenameFolder = { newTitle -> vm.renameFolder(openFolder.id, newTitle) },
-                            onLaunchApp = vm::launchApp,
-                            onLongPressApp = { entry ->
-                                performHaptic()
-                                // Close the Dialog window first so AppPopupSheet is never hidden behind it.
-                                activeFolderId = null
-                                popupTarget = entry to null
-                            },
-                            onRemoveApp = { entry ->
-                                if (settings.lockHomeLayout) {
-                                    Toast.makeText(this@MainActivity, "Home layout is locked", Toast.LENGTH_SHORT).show()
-                                } else {
-                                    vm.moveAppOutOfFolderToHome(openFolder.id, entry)
-                                    activeFolderId = null
-                                }
                             },
                         )
                     }

@@ -104,7 +104,6 @@ import com.nlauncher.app.data.WidgetHostController
 import com.nlauncher.app.ui.components.AppIconTile
 import com.nlauncher.app.ui.components.AtAGlanceWidget
 import com.nlauncher.app.ui.components.DockRow
-import com.nlauncher.app.ui.components.FolderIconTile
 import com.nlauncher.app.ui.components.GoogleGLogo
 import com.nlauncher.app.ui.components.PixelGoogleSearchBar
 import com.nlauncher.app.ui.components.PixelSearchIntents
@@ -130,7 +129,6 @@ fun HomeScreen(
     getAssets: (AppEntry) -> AppIconAssets?,
     onLaunchApp: (AppEntry) -> Unit,
     onLongPressApp: (AppEntry, String?) -> Unit,
-    onOpenFolder: (HomeItem.Folder) -> Unit,
     onMoveHomeItem: (String, Int, Int, Int) -> Unit,
     onResizeWidget: (String, Int, Int) -> Unit,
     onRemoveHomeItem: (String) -> Unit,
@@ -415,7 +413,7 @@ fun HomeScreen(
                             Spacer(modifier = Modifier.height(6.dp))
                         }
 
-                        // Grid Area supporting Apps, Folders, Multi-Cell Widgets & Finger Drag-and-Drop
+                        // Grid Area supporting Apps, Multi-Cell Widgets & Finger Drag-and-Drop
                         val startRow = if (workspacePage == 0 && settings.atAGlanceEnabled) 1 else 0
                         val visibleRows = (settings.gridRows - startRow).coerceAtLeast(3)
 
@@ -552,7 +550,7 @@ fun HomeScreen(
                                     }
                                 }
 
-                                // 2. Render App & Folder Items with direct finger drag-and-drop
+                                // 2. Render App Items with direct finger drag-and-drop
                                 pageItems.filter { it !is HomeItem.Widget }.forEach { item ->
                                     key(item.id) {
                                     val isDraggingThis = draggingItem?.id == item.id
@@ -598,7 +596,6 @@ fun HomeScreen(
                                                                 is HomeItem.App -> {
                                                                     resolveApp(item.appRef.packageName, item.appRef.key)?.let(onLaunchApp)
                                                                 }
-                                                                is HomeItem.Folder -> onOpenFolder(item)
                                                                 is HomeItem.Widget -> Unit
                                                             }
                                                         }
@@ -700,28 +697,6 @@ fun HomeScreen(
                                                         modifier = Modifier.fillMaxWidth(),
                                                     )
                                                 }
-                                            }
-
-                                            is HomeItem.Folder -> {
-                                                val resolved = item.items.mapNotNull { ref ->
-                                                    resolveApp(ref.packageName, ref.key)
-                                                }.filter { it.packageName !in settings.hiddenPackages }
-                                                val totalBadge = resolved.sumOf { badges[it.packageName]?.count ?: 0 }
-                                                FolderIconTile(
-                                                    folder = item,
-                                                    resolvedApps = resolved,
-                                                    getAssets = getAssets,
-                                                    totalNotificationCount = totalBadge,
-                                                    badgeStyle = settings.notificationBadgeStyle,
-                                                    iconShape = settings.iconShape,
-                                                    themedIcons = settings.themedIcons,
-                                                    iconSize = (54f * settings.iconScale).dp,
-                                                    showLabel = settings.showHomeLabels,
-                                                    enableClick = false,
-                                                    onClick = {},
-                                                    onLongClick = {},
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                )
                                             }
 
                                             is HomeItem.Widget -> Unit
@@ -927,7 +902,7 @@ fun HomeScreen(
         AlertDialog(
             onDismissRequest = { pageToDelete = null },
             title = { Text("Delete page ${page + 1}?") },
-            text = { Text("All icons, folders and widgets on this page will be removed.") },
+            text = { Text("All icons and widgets on this page will be removed.") },
             confirmButton = {
                 TextButton(onClick = {
                     pageToDelete = null

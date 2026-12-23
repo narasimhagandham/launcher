@@ -164,7 +164,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 } else {
                     when (item) {
                         is HomeItem.App -> item.copy(page = item.page - 1)
-                        is HomeItem.Folder -> item.copy(page = item.page - 1)
                         is HomeItem.Widget -> item.copy(page = item.page - 1)
                     }
                 }
@@ -199,39 +198,13 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         val occupiedBySpan = isCellOccupied(otherItems, targetPage, targetRow, targetCol)
         if (occupiedBySpan) {
             if (item is HomeItem.App && occupant is HomeItem.App) {
-                val folder = HomeItem.Folder(
-                    id = "folder_${UUID.randomUUID()}",
-                    page = targetPage,
-                    row = targetRow,
-                    col = targetCol,
-                    title = "Folder",
-                    items = listOf(occupant.appRef, item.appRef),
-                )
-                list.removeAll { it.id == item.id || it.id == occupant.id }
-                list.add(folder)
-                prefsRepo.setHomeItems(list)
-                return
-            } else if (item is HomeItem.App && occupant is HomeItem.Folder) {
-                val updatedFolder = occupant.copy(
-                    items = (occupant.items + item.appRef).distinctBy { it.key },
-                )
-                list.removeAll { it.id == item.id }
-                val fIdx = list.indexOfFirst { it.id == occupant.id }
-                if (fIdx >= 0) list[fIdx] = updatedFolder
-                prefsRepo.setHomeItems(list)
-                return
-            } else if (item is HomeItem.Folder && (occupant is HomeItem.App || occupant is HomeItem.Folder)) {
                 val occIdx = list.indexOfFirst { it.id == occupant.id }
                 val oldPage = item.page
                 val oldRow = item.row
                 val oldCol = item.col
                 list[idx] = item.copy(page = occupant.page, row = occupant.row, col = occupant.col)
                 if (occIdx >= 0) {
-                    list[occIdx] = when (occupant) {
-                        is HomeItem.App -> occupant.copy(page = oldPage, row = oldRow, col = oldCol)
-                        is HomeItem.Folder -> occupant.copy(page = oldPage, row = oldRow, col = oldCol)
-                        is HomeItem.Widget -> occupant
-                    }
+                    list[occIdx] = occupant.copy(page = oldPage, row = oldRow, col = oldCol)
                 }
                 prefsRepo.setHomeItems(list)
                 return
@@ -240,19 +213,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
         list[idx] = when (item) {
             is HomeItem.App -> item.copy(page = targetPage, row = targetRow, col = targetCol)
-            is HomeItem.Folder -> item.copy(page = targetPage, row = targetRow, col = targetCol)
             is HomeItem.Widget -> item.copy(page = targetPage, row = targetRow, col = targetCol)
         }
         prefsRepo.setHomeItems(list)
-    }
-
-    fun renameFolder(folderId: String, title: String) {
-        val clean = title.trim().ifBlank { "Folder" }
-        prefsRepo.setHomeItems(
-            homeItems.value.map { item ->
-                if (item is HomeItem.Folder && item.id == folderId) item.copy(title = clean) else item
-            },
-        )
     }
 
     fun addToDock(entry: AppEntry): Boolean {
@@ -276,47 +239,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         list.add(to, list.removeAt(from))
         prefsRepo.setDockItems(list)
     }
-
-    fun removeAppFromFolder(folderId: String, appRef: AppRef) {
-        prefsRepo.setHomeItems(homeItemsWithoutFolderApp(homeItems.value, folderId, appRef))
-    }
-
-    fun moveAppOutOfFolderToHome(folderId: String, entry: AppEntry) {
-        val current = homeItemsWithoutFolderApp(homeItems.value, folderId, entry.ref).toMutableList()
-        val s = settings.value
-        val folderPage = (homeItems.value.firstOrNull { it.id == folderId })?.page ?: 0
-        val (page, row, col) = findFirstOpenCell(current, folderPage, s.gridRows, s.gridColumns, s.atAGlanceEnabled)
-        current.add(
-            HomeItem.App(
-                id = "app_${UUID.randomUUID()}",
-                page = page,
-                row = row,
-                col = col,
-                appRef = entry.ref,
-            ),
-        )
-        prefsRepo.setHomeItems(current)
-    }
-
-    private fun homeItemsWithoutFolderApp(items: List<HomeItem>, folderId: String, appRef: AppRef): List<HomeItem> =
-        items.mapNotNull { item ->
-            if (item is HomeItem.Folder && item.id == folderId) {
-                val remaining = item.items.filterNot { it.key == appRef.key }
-                when {
-                    remaining.isEmpty() -> null
-                    remaining.size == 1 -> HomeItem.App(
-                        id = "app_${UUID.randomUUID()}",
-                        page = item.page,
-                        row = item.row,
-                        col = item.col,
-                        appRef = remaining.first(),
-                    )
-                    else -> item.copy(items = remaining)
-                }
-            } else {
-                item
-            }
-        }
 
     fun addWidgetToHome(appWidgetId: Int, provider: WidgetProviderItem, preferredPage: Int) {
         val s = settings.value

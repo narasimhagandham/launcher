@@ -73,14 +73,6 @@ class SettingsBackupTest {
         )
         val homeItems = listOf(
             HomeItem.App("id1", 0, 2, 0, AppRef("com.whatsapp", "HomeActivity")),
-            HomeItem.Folder(
-                id = "f1",
-                page = 0,
-                row = 2,
-                col = 1,
-                title = "Social",
-                items = listOf(AppRef("com.instagram.android", "Main")),
-            ),
             HomeItem.Widget("w1", 1, 0, 0, 4, 2, 42, "com.google.android.deskclock", "ClockWidget"),
         )
 
@@ -91,6 +83,38 @@ class SettingsBackupTest {
         assertEquals(settings, restored!!.settings)
         assertEquals(dock, restored.dockItems)
         assertEquals(homeItems, restored.homeItems)
+    }
+
+    @Test
+    fun importBackupJson_flattensLegacyFoldersToApps() {
+        val json = """
+            {
+              "homeItems": [
+                {
+                  "id": "f1",
+                  "type": "folder",
+                  "page": 0,
+                  "row": 2,
+                  "col": 1,
+                  "title": "Social",
+                  "items": [
+                    { "pkg": "com.instagram.android", "cls": "Main", "serial": 0 },
+                    { "pkg": "com.whatsapp", "cls": "HomeActivity", "serial": 0 }
+                  ]
+                }
+              ]
+            }
+        """.trimIndent()
+        val restored = SettingsBackup.importBackupJson(json)
+        assertNotNull(restored)
+        assertEquals(2, restored!!.homeItems.size)
+        val first = restored.homeItems[0] as HomeItem.App
+        val second = restored.homeItems[1] as HomeItem.App
+        assertEquals("com.instagram.android", first.appRef.packageName)
+        assertEquals(0, first.page)
+        assertEquals(2, first.row)
+        assertEquals(1, first.col)
+        assertEquals("com.whatsapp", second.appRef.packageName)
     }
 
     @Test

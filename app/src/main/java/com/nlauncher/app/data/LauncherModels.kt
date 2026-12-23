@@ -168,15 +168,6 @@ sealed interface HomeItem {
         val appRef: AppRef,
     ) : HomeItem
 
-    data class Folder(
-        override val id: String,
-        override val page: Int,
-        override val row: Int,
-        override val col: Int,
-        val title: String,
-        val items: List<AppRef>,
-    ) : HomeItem
-
     data class Widget(
         override val id: String,
         override val page: Int,

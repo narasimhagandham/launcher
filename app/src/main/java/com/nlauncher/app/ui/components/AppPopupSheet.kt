@@ -255,7 +255,7 @@ fun AppPopupSheet(
                     if (onMoveOnHome != null) {
                         PopupActionRow(
                             icon = Icons.Rounded.AddToHomeScreen,
-                            title = "Move or add to folder",
+                            title = "Move on Home screen",
                             onClick = {
                                 onMoveOnHome()
                                 onDismiss()
