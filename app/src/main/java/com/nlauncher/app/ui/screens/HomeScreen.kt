@@ -1,7 +1,11 @@
 package com.nlauncher.app.ui.screens
 
 import android.appwidget.AppWidgetHostView
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
+import android.content.res.Configuration
+import android.content.res.Resources
 import android.os.Bundle
 import android.provider.AlarmClock
 import android.provider.CalendarContract
@@ -13,6 +17,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
@@ -98,6 +103,7 @@ import com.nlauncher.app.data.BottomSearchBarMode
 import com.nlauncher.app.data.HomeItem
 import com.nlauncher.app.data.LauncherSettings
 import com.nlauncher.app.data.LeftFeedMode
+import com.nlauncher.app.data.ThemeMode
 import com.nlauncher.app.data.PackageNotificationInfo
 import com.nlauncher.app.data.SwipeDownAction
 import com.nlauncher.app.data.WidgetHostController
@@ -155,6 +161,12 @@ fun HomeScreen(
 
     val hasFeedPage = false
     val feedOffset = if (hasFeedPage) 1 else 0
+    val systemDark = isSystemInDarkTheme()
+    val effectiveDark = when (settings.themeMode) {
+        ThemeMode.SYSTEM -> systemDark
+        ThemeMode.LIGHT -> false
+        ThemeMode.DARK, ThemeMode.AMOLED -> true
+    }
     var extraEmptyPages by remember { mutableIntStateOf(0) }
     val maxHomePage = remember(homeItems, extraEmptyPages) {
         maxOf(0, homeItems.maxOfOrNull { it.page } ?: 0, extraEmptyPages)
@@ -535,18 +547,21 @@ fun HomeScreen(
                                                 }
                                             },
                                     ) {
-                                        AndroidView(
-                                            factory = { ctx ->
-                                                (widgetHost.createHostView(ctx, widget.appWidgetId)
-                                                    ?: AppWidgetHostView(ctx)).apply {
-                                                    updateAppWidgetSize(Bundle(), widthInt, heightInt, widthInt, heightInt)
-                                                }
-                                            },
-                                            update = { view ->
-                                                view.updateAppWidgetSize(Bundle(), widthInt, heightInt, widthInt, heightInt)
-                                            },
-                                            modifier = Modifier.fillMaxSize(),
-                                        )
+                                        key(widget.appWidgetId, effectiveDark) {
+                                            AndroidView(
+                                                factory = { ctx ->
+                                                    val widgetCtx = themedWidgetContext(ctx, effectiveDark)
+                                                    (widgetHost.createHostView(widgetCtx, widget.appWidgetId)
+                                                        ?: AppWidgetHostView(widgetCtx)).apply {
+                                                        updateAppWidgetSize(Bundle(), widthInt, heightInt, widthInt, heightInt)
+                                                    }
+                                                },
+                                                update = { view ->
+                                                    view.updateAppWidgetSize(Bundle(), widthInt, heightInt, widthInt, heightInt)
+                                                },
+                                                modifier = Modifier.fillMaxSize(),
+                                            )
+                                        }
                                     }
                                 }
 
@@ -800,18 +815,21 @@ fun HomeScreen(
                                         onLongClick = { showSearchBarMenu = true },
                                     ),
                             ) {
-                                AndroidView(
-                                    factory = { ctx ->
-                                        (widgetHost.createHostView(ctx, settings.bottomSearchWidgetId)
-                                            ?: AppWidgetHostView(ctx)).apply {
-                                            updateAppWidgetSize(Bundle(), 340, 56, 400, 64)
-                                        }
-                                    },
-                                    update = { view ->
-                                        view.updateAppWidgetSize(Bundle(), 340, 56, 400, 64)
-                                    },
-                                    modifier = Modifier.fillMaxSize(),
-                                )
+                                key(settings.bottomSearchWidgetId, effectiveDark) {
+                                    AndroidView(
+                                        factory = { ctx ->
+                                            val widgetCtx = themedWidgetContext(ctx, effectiveDark)
+                                            (widgetHost.createHostView(widgetCtx, settings.bottomSearchWidgetId)
+                                                ?: AppWidgetHostView(widgetCtx)).apply {
+                                                updateAppWidgetSize(Bundle(), 340, 56, 400, 64)
+                                            }
+                                        },
+                                        update = { view ->
+                                            view.updateAppWidgetSize(Bundle(), 340, 56, 400, 64)
+                                        },
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                }
                             }
                         } else {
                             Surface(
@@ -1072,5 +1090,18 @@ private fun HomeMenuRow(
                 Text(text = subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
+    }
+}
+
+private fun themedWidgetContext(base: Context, dark: Boolean): Context {
+    val currentNight = base.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+    val desiredNight = if (dark) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
+    if (currentNight == desiredNight) return base
+    val config = Configuration(base.resources.configuration).apply {
+        uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or desiredNight
+    }
+    val themedResources: Resources = base.createConfigurationContext(config).resources
+    return object : ContextWrapper(base) {
+        override fun getResources(): Resources = themedResources
     }
 }
