@@ -46,8 +46,6 @@ object SettingsBackup {
         put("showBottomSearchBar", s.showBottomSearchBar)
         put("bottomSearchWidgetId", s.bottomSearchWidgetId)
         put("contactActionApps", JSONObject().apply { s.contactActionApps.forEach { (k, v) -> put(k, v) } })
-        put("showFavoriteContacts", s.showFavoriteContacts)
-        put("favoriteContactOrder", JSONArray(s.favoriteContactOrder))
         put("atAGlanceEnabled", s.atAGlanceEnabled)
         put("atAGlanceWeather", s.atAGlanceWeather)
         put("atAGlanceCalendar", s.atAGlanceCalendar)
@@ -83,16 +81,6 @@ object SettingsBackup {
                 arr.optString(i).takeIf { it.isNotBlank() }?.let(hidden::add)
             }
         }
-        val favOrderArr = obj.optJSONArray("favoriteContactOrder")
-        val favoriteContactOrder = if (favOrderArr != null) {
-            buildList {
-                for (i in 0 until favOrderArr.length()) {
-                    favOrderArr.optString(i).takeIf { it.isNotBlank() }?.let(::add)
-                }
-            }
-        } else {
-            defaults.favoriteContactOrder
-        }
         return LauncherSettings(
             themeMode = enumOrDefault(obj.optString("themeMode"), defaults.themeMode),
             dynamicColor = obj.optBoolean("dynamicColor", defaults.dynamicColor),
@@ -112,8 +100,6 @@ object SettingsBackup {
             contactActionApps = obj.optJSONObject("contactActionApps")?.let { o ->
                 o.keys().asSequence().associateWith { o.optString(it) }.filterValues { it.isNotBlank() }
             } ?: defaults.contactActionApps,
-            showFavoriteContacts = obj.optBoolean("showFavoriteContacts", defaults.showFavoriteContacts),
-            favoriteContactOrder = favoriteContactOrder,
             atAGlanceEnabled = obj.optBoolean("atAGlanceEnabled", defaults.atAGlanceEnabled),
             atAGlanceWeather = obj.optBoolean("atAGlanceWeather", defaults.atAGlanceWeather),
             atAGlanceCalendar = obj.optBoolean("atAGlanceCalendar", defaults.atAGlanceCalendar),

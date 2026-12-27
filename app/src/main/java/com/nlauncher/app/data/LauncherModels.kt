@@ -70,8 +70,6 @@ data class LauncherSettings(
     val showBottomSearchBar: Boolean = true,
     val bottomSearchWidgetId: Int = -1,
     val contactActionApps: Map<String, String> = emptyMap(),
-    val showFavoriteContacts: Boolean = true,
-    val favoriteContactOrder: List<String> = emptyList(),
     val atAGlanceEnabled: Boolean = true,
     val atAGlanceWeather: Boolean = true,
     val atAGlanceCalendar: Boolean = true,

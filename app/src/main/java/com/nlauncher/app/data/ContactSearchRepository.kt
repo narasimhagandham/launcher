@@ -92,20 +92,6 @@ class ContactSearchRepository(private val context: Context) {
         )
     }
 
-    suspend fun favoriteContacts(
-        savedOrder: List<String> = emptyList(),
-        limit: Int = 20,
-    ): List<ContactMatch> = withContext(Dispatchers.IO) {
-        if (!hasContactsPermission()) return@withContext emptyList()
-        val starred = queryContacts(
-            selection = "${ContactsContract.CommonDataKinds.Phone.STARRED} = 1",
-            args = null,
-            sortOrder = "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME_PRIMARY} ASC",
-            limit = limit,
-        )
-        sortFavoritesByOrder(starred, savedOrder)
-    }
-
     private fun queryContacts(selection: String, args: Array<String>?, sortOrder: String, limit: Int): List<ContactMatch> {
         val results = mutableListOf<ContactMatch>()
         val seenNumbers = mutableSetOf<String>()
@@ -254,15 +240,6 @@ class ContactSearchRepository(private val context: Context) {
 
         fun contactActionKey(phoneNumber: String, action: ConnectedAppAction): String =
             "${normalizePhone(phoneNumber)}|${action.name}"
-
-        fun sortFavoritesByOrder(contacts: List<ContactMatch>, savedOrder: List<String>): List<ContactMatch> {
-            if (savedOrder.isEmpty()) return contacts
-            val rank = savedOrder.withIndex().associate { it.value to it.index }
-            return contacts.sortedWith(
-                compareBy<ContactMatch> { rank[normalizePhone(it.phoneNumber)] ?: Int.MAX_VALUE }
-                    .thenBy { it.name.lowercase() },
-            )
-        }
 
         fun isPhoneNumberQuery(query: String): Boolean {
             val t = query.trim()

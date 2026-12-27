@@ -573,7 +573,7 @@ fun HomeScreen(
                                     val currentCols by rememberUpdatedState(settings.gridColumns)
 
                                     Box(
-                                        contentAlignment = Alignment.TopCenter,
+                                        contentAlignment = Alignment.Center,
                                         modifier = Modifier
                                             .offset(x = baseX, y = baseY)
                                             .size(width = colWidth, height = cellHeight)

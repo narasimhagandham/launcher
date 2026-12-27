@@ -180,13 +180,10 @@ fun UniversalSearchOverlay(
         runCatching { focusRequester.requestFocus() }
     }
 
-    LaunchedEffect(query, permTrigger, settings.showFavoriteContacts, settings.favoriteContactOrder) {
+    LaunchedEffect(query, permTrigger) {
         if (query.trim().length >= 2) {
             contactMatches = contactSearchRepo.searchContacts(query)
             messageMatches = contactSearchRepo.searchMessages(query)
-        } else if (query.isBlank() && settings.showFavoriteContacts) {
-            contactMatches = contactSearchRepo.favoriteContacts(settings.favoriteContactOrder)
-            messageMatches = emptyList()
         } else {
             contactMatches = emptyList()
             messageMatches = emptyList()
@@ -472,92 +469,49 @@ fun UniversalSearchOverlay(
                     }
                 }
 
-                // Favorites (when query is blank) or Phone & Contacts Search Results
+                // Phone & Contacts Search Results
                 if (contactMatches.isNotEmpty()) {
-                    val isFavoritesMode = query.isBlank()
                     item {
                         Text(
-                            text = if (isFavoritesMode) "Favorites" else "Phone & Contacts",
+                            text = "Phone & Contacts",
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(start = 4.dp),
                         )
                     }
 
-                    if (isFavoritesMode) {
-                        item {
-                            FavoritesReorderColumn(
-                                contacts = contactMatches,
-                                settings = settings,
-                                onReorder = { reordered ->
-                                    contactMatches = reordered
-                                    val newOrder = reordered.map { ContactSearchRepository.normalizePhone(it.phoneNumber) }
-                                    onUpdateSettings { it.copy(favoriteContactOrder = newOrder) }
-                                },
-                                onTapContact = { contact -> placeCall(contact.phoneNumber) },
-                                onRunAction = { contact, action, linkedApp ->
-                                    if (linkedApp != null) {
-                                        ContactSearchRepository.openConnectedApp(context, linkedApp, action, contact.phoneNumber)
-                                        onClose()
+                    items(contactMatches, key = { "${it.id}_${it.phoneNumber}" }) { contact ->
+                        ContactActionCard(
+                            contact = contact,
+                            settings = settings,
+                            onTapContact = { placeCall(contact.phoneNumber) },
+                            onRunAction = { action, linkedApp ->
+                                if (linkedApp != null) {
+                                    ContactSearchRepository.openConnectedApp(context, linkedApp, action, contact.phoneNumber)
+                                    onClose()
+                                } else {
+                                    when (action) {
+                                        ConnectedAppAction.CALL -> placeCall(contact.phoneNumber)
+                                        ConnectedAppAction.CHAT -> {
+                                            ContactSearchRepository.sendSms(context, contact.phoneNumber)
+                                            onClose()
+                                        }
+                                        ConnectedAppAction.VIDEO -> placeVideoCall(contact.phoneNumber)
+                                    }
+                                }
+                            },
+                            onLinkApp = { action, type ->
+                                val key = ContactSearchRepository.contactActionKey(contact.phoneNumber, action)
+                                onUpdateSettings { s ->
+                                    val next = if (type == null) {
+                                        s.contactActionApps - key
                                     } else {
-                                        when (action) {
-                                            ConnectedAppAction.CALL -> placeCall(contact.phoneNumber)
-                                            ConnectedAppAction.CHAT -> {
-                                                ContactSearchRepository.sendSms(context, contact.phoneNumber)
-                                                onClose()
-                                            }
-                                            ConnectedAppAction.VIDEO -> placeVideoCall(contact.phoneNumber)
-                                        }
+                                        s.contactActionApps + (key to type.name)
                                     }
-                                },
-                                onLinkApp = { phoneNumber, action, type ->
-                                    val key = ContactSearchRepository.contactActionKey(phoneNumber, action)
-                                    onUpdateSettings { s ->
-                                        val next = if (type == null) {
-                                            s.contactActionApps - key
-                                        } else {
-                                            s.contactActionApps + (key to type.name)
-                                        }
-                                        s.copy(contactActionApps = next)
-                                    }
-                                },
-                            )
-                        }
-                    } else {
-                        items(contactMatches, key = { "${it.id}_${it.phoneNumber}" }) { contact ->
-                            ContactActionCard(
-                                contact = contact,
-                                settings = settings,
-                                showDragHandle = false,
-                                onTapContact = { placeCall(contact.phoneNumber) },
-                                onRunAction = { action, linkedApp ->
-                                    if (linkedApp != null) {
-                                        ContactSearchRepository.openConnectedApp(context, linkedApp, action, contact.phoneNumber)
-                                        onClose()
-                                    } else {
-                                        when (action) {
-                                            ConnectedAppAction.CALL -> placeCall(contact.phoneNumber)
-                                            ConnectedAppAction.CHAT -> {
-                                                ContactSearchRepository.sendSms(context, contact.phoneNumber)
-                                                onClose()
-                                            }
-                                            ConnectedAppAction.VIDEO -> placeVideoCall(contact.phoneNumber)
-                                        }
-                                    }
-                                },
-                                onLinkApp = { action, type ->
-                                    val key = ContactSearchRepository.contactActionKey(contact.phoneNumber, action)
-                                    onUpdateSettings { s ->
-                                        val next = if (type == null) {
-                                            s.contactActionApps - key
-                                        } else {
-                                            s.contactActionApps + (key to type.name)
-                                        }
-                                        s.copy(contactActionApps = next)
-                                    }
-                                },
-                            )
-                        }
+                                    s.copy(contactActionApps = next)
+                                }
+                            },
+                        )
                     }
                 }
 
@@ -711,130 +665,16 @@ fun UniversalSearchOverlay(
 }
 
 @Composable
-private fun FavoritesReorderColumn(
-    contacts: List<ContactMatch>,
-    settings: LauncherSettings,
-    onReorder: (List<ContactMatch>) -> Unit,
-    onTapContact: (ContactMatch) -> Unit,
-    onRunAction: (ContactMatch, ConnectedAppAction, ConnectedApp?) -> Unit,
-    onLinkApp: (String, ConnectedAppAction, ConnectedAppType?) -> Unit,
-) {
-    val density = LocalDensity.current
-    val spacingPx = remember(density) { with(density) { 10.dp.toPx() } }
-
-    var localList by remember { mutableStateOf(contacts) }
-    var draggingKey by remember { mutableStateOf<String?>(null) }
-    var dragOffsetY by remember { mutableFloatStateOf(0f) }
-    var itemHeightPx by remember { mutableIntStateOf(1) }
-
-    LaunchedEffect(contacts, draggingKey) {
-        if (draggingKey == null) {
-            localList = contacts
-        }
-    }
-
-    val currentListState by rememberUpdatedState(localList)
-    val currentOnReorder by rememberUpdatedState(onReorder)
-
-    Column(
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        localList.forEach { contact ->
-            val contactKey = ContactSearchRepository.normalizePhone(contact.phoneNumber)
-                .ifBlank { "${contact.id}_${contact.phoneNumber}" }
-            key(contactKey) {
-                val isDragging = draggingKey == contactKey
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .zIndex(if (isDragging) 10f else 0f)
-                        .onSizeChanged { sz ->
-                            if (sz.height > 0) itemHeightPx = sz.height
-                        }
-                        .graphicsLayer {
-                            if (isDragging) {
-                                translationY = dragOffsetY
-                                scaleX = 1.03f
-                                scaleY = 1.03f
-                            }
-                        },
-                ) {
-                    ContactActionCard(
-                        contact = contact,
-                        settings = settings,
-                        showDragHandle = true,
-                        isDragging = isDragging,
-                        dragHandleModifier = Modifier
-                            .size(44.dp)
-                            .pointerInput(contactKey) {
-                                detectVerticalDragGestures(
-                                    onDragStart = {
-                                        draggingKey = contactKey
-                                        dragOffsetY = 0f
-                                    },
-                                    onVerticalDrag = { change, dragAmount ->
-                                        change.consume()
-                                        dragOffsetY += dragAmount
-                                        val list = currentListState
-                                        val curIdx = list.indexOfFirst {
-                                            ContactSearchRepository.normalizePhone(it.phoneNumber)
-                                                .ifBlank { "${it.id}_${it.phoneNumber}" } == contactKey
-                                        }
-                                        val step = itemHeightPx.toFloat() + spacingPx
-                                        if (curIdx >= 0 && step > 1f) {
-                                            if (dragOffsetY > step * 0.5f && curIdx < list.lastIndex) {
-                                                val mutable = list.toMutableList()
-                                                val moved = mutable.removeAt(curIdx)
-                                                mutable.add(curIdx + 1, moved)
-                                                localList = mutable
-                                                dragOffsetY -= step
-                                            } else if (dragOffsetY < -step * 0.5f && curIdx > 0) {
-                                                val mutable = list.toMutableList()
-                                                val moved = mutable.removeAt(curIdx)
-                                                mutable.add(curIdx - 1, moved)
-                                                localList = mutable
-                                                dragOffsetY += step
-                                            }
-                                        }
-                                    },
-                                    onDragEnd = {
-                                        draggingKey = null
-                                        dragOffsetY = 0f
-                                        currentOnReorder(currentListState)
-                                    },
-                                    onDragCancel = {
-                                        draggingKey = null
-                                        dragOffsetY = 0f
-                                        currentOnReorder(currentListState)
-                                    },
-                                )
-                            },
-                        onTapContact = { onTapContact(contact) },
-                        onRunAction = { action, linked -> onRunAction(contact, action, linked) },
-                        onLinkApp = { action, type -> onLinkApp(contact.phoneNumber, action, type) },
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
 private fun ContactActionCard(
     contact: ContactMatch,
     settings: LauncherSettings,
-    showDragHandle: Boolean,
-    isDragging: Boolean = false,
-    dragHandleModifier: Modifier = Modifier,
     onTapContact: () -> Unit,
     onRunAction: (ConnectedAppAction, ConnectedApp?) -> Unit,
     onLinkApp: (ConnectedAppAction, ConnectedAppType?) -> Unit,
 ) {
     Surface(
         shape = RoundedCornerShape(18.dp),
-        color = if (isDragging) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.surfaceContainer,
-        shadowElevation = if (isDragging) 8.dp else 0.dp,
+        color = MaterialTheme.colorScheme.surfaceContainer,
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
@@ -869,19 +709,6 @@ private fun ContactActionCard(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                }
-                if (showDragHandle) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = dragHandleModifier.clip(CircleShape),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.DragHandle,
-                            contentDescription = "Reorder favorite",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(24.dp),
-                        )
-                    }
                 }
             }
 

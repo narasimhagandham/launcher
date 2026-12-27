@@ -31,8 +31,6 @@ class SettingsBackupTest {
             showBottomSearchBar = true,
             bottomSearchWidgetId = 77,
             contactActionApps = mapOf("+919876543210|VIDEO" to "MEET", "+919876543210|CHAT" to "WHATSAPP"),
-            showFavoriteContacts = false,
-            favoriteContactOrder = listOf("+919876543210", "+911234567890"),
             atAGlanceEnabled = true,
             atAGlanceWeather = true,
             atAGlanceCalendar = false,

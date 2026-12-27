@@ -57,7 +57,7 @@ class SearchEngineTest {
     }
 
     @Test
-    fun connectedAppCapabilities_andFavoritesOrder_workCleanly() {
+    fun connectedAppCapabilities_workCleanly() {
         assertTrue(ConnectedAppType.MEET.supports(ConnectedAppAction.CALL))
         assertTrue(ConnectedAppType.MEET.supports(ConnectedAppAction.VIDEO))
         assertFalse(ConnectedAppType.MEET.supports(ConnectedAppAction.CHAT))
@@ -70,16 +70,5 @@ class SearchEngineTest {
             "+919876543210|VIDEO",
             ContactSearchRepository.contactActionKey("+91 98765-43210", ConnectedAppAction.VIDEO),
         )
-
-        val contacts = listOf(
-            ContactMatch(1L, "Alice", "+911111111111"),
-            ContactMatch(2L, "Bob", "+912222222222"),
-            ContactMatch(3L, "Charlie", "+913333333333"),
-        )
-        val sorted = ContactSearchRepository.sortFavoritesByOrder(
-            contacts,
-            listOf("+913333333333", "+911111111111"),
-        )
-        assertEquals(listOf("Charlie", "Alice", "Bob"), sorted.map { it.name })
     }
 }

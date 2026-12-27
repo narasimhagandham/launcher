@@ -357,13 +357,6 @@ fun SettingsScreen(
                     )
                     HorizontalDivider()
                     SwitchRow(
-                        title = "Show favorite contacts",
-                        subtitle = "Display starred favorite contacts in Universal Search",
-                        checked = settings.showFavoriteContacts,
-                        onCheckedChange = { v -> onUpdateSettings { it.copy(showFavoriteContacts = v) } },
-                    )
-                    HorizontalDivider()
-                    SwitchRow(
                         title = "Lock Home screen layout",
                         subtitle = "Prevent dragging, removing, or modifying icons & widgets",
                         checked = settings.lockHomeLayout,
