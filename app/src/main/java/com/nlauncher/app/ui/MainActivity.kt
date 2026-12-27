@@ -21,8 +21,6 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
-import androidx.biometric.BiometricManager
-import androidx.biometric.BiometricPrompt
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -45,7 +43,6 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.fragment.app.FragmentActivity
 import com.nlauncher.app.data.AppEntry
-import com.nlauncher.app.data.BottomSearchBarMode
 import com.nlauncher.app.data.HomeItem
 import com.nlauncher.app.data.WidgetProviderItem
 import com.nlauncher.app.service.NLockAccessibilityService
@@ -102,7 +99,6 @@ class MainActivity : FragmentActivity() {
             var showWidgetPickerForPage by remember { mutableStateOf<Int?>(null) }
             var popupTarget by remember { mutableStateOf<Pair<AppEntry, String?>?>(null) }
             var popupShortcuts by remember { mutableStateOf<List<ShortcutInfo>>(emptyList()) }
-            var hiddenUnlocked by remember { mutableStateOf(false) }
 
             var pendingWidgetBind by remember { mutableStateOf<Pair<Int, WidgetProviderItem>?>(null) }
             var pendingWidgetTargetPage by remember { mutableIntStateOf(0) }
@@ -154,7 +150,7 @@ class MainActivity : FragmentActivity() {
                     if (result.resultCode == RESULT_OK) {
                         vm.updateSettings {
                             it.copy(
-                                bottomSearchBarMode = BottomSearchBarMode.GOOGLE_NATIVE_WIDGET,
+                                showBottomSearchBar = true,
                                 bottomSearchWidgetId = id,
                             )
                         }
@@ -167,7 +163,7 @@ class MainActivity : FragmentActivity() {
             fun bindGoogleSearchWidget() {
                 val existingId = settings.bottomSearchWidgetId
                 if (existingId >= 0 && vm.widgetHost.getProviderInfo(existingId) != null) {
-                    vm.updateSettings { it.copy(bottomSearchBarMode = BottomSearchBarMode.GOOGLE_NATIVE_WIDGET) }
+                    vm.updateSettings { it.copy(showBottomSearchBar = true) }
                     return
                 }
                 val provider = vm.widgetHost.findGoogleSearchWidgetProvider()
@@ -183,7 +179,7 @@ class MainActivity : FragmentActivity() {
                 if (vm.widgetHost.tryBindWidget(newId, provider)) {
                     vm.updateSettings {
                         it.copy(
-                            bottomSearchBarMode = BottomSearchBarMode.GOOGLE_NATIVE_WIDGET,
+                            showBottomSearchBar = true,
                             bottomSearchWidgetId = newId,
                         )
                     }
@@ -207,7 +203,6 @@ class MainActivity : FragmentActivity() {
                     showUniversalSearch = false
                     showWidgetPickerForPage = null
                     popupTarget = null
-                    hiddenUnlocked = false
                 }
             }
 
@@ -219,10 +214,7 @@ class MainActivity : FragmentActivity() {
             BackHandler(enabled = showAppDrawer || showUniversalSearch) {
                 when {
                     showUniversalSearch -> showUniversalSearch = false
-                    showAppDrawer -> {
-                        showAppDrawer = false
-                        hiddenUnlocked = false
-                    }
+                    showAppDrawer -> showAppDrawer = false
                 }
             }
 
@@ -290,9 +282,6 @@ class MainActivity : FragmentActivity() {
                             }
                         },
                         onBindGoogleSearchWidget = { bindGoogleSearchWidget() },
-                        onSwitchBottomSearchMode = { mode ->
-                            vm.updateSettings { it.copy(bottomSearchBarMode = mode) }
-                        },
                         onRefreshWeather = { vm.refreshAtAGlance(forceWeather = true) },
                         onQuickNoteChange = vm::setQuickNote,
                         goToHomeSignal = homePressSignal,
@@ -312,14 +301,7 @@ class MainActivity : FragmentActivity() {
                             launchCounts = launchCounts,
                             getAssets = getIconAssets,
                             openKeyboardImmediately = settings.drawerOpenKeyboardOnSwipeUp,
-                            hiddenUnlocked = hiddenUnlocked,
-                            onRequestUnlockHidden = {
-                                authenticateHiddenApps { hiddenUnlocked = true }
-                            },
-                            onClose = {
-                                showAppDrawer = false
-                                hiddenUnlocked = false
-                            },
+                            onClose = { showAppDrawer = false },
                             onLaunchApp = { entry ->
                                 vm.launchApp(entry)
                                 showAppDrawer = false
@@ -501,32 +483,6 @@ class MainActivity : FragmentActivity() {
         val controller = WindowInsetsControllerCompat(window, window.decorView)
         controller.show(WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.navigationBars())
         controller.isAppearanceLightStatusBars = false
-    }
-
-    private fun authenticateHiddenApps(onSuccess: () -> Unit) {
-        val manager = BiometricManager.from(this)
-        val authenticators = BiometricManager.Authenticators.BIOMETRIC_WEAK or
-            BiometricManager.Authenticators.DEVICE_CREDENTIAL
-        if (manager.canAuthenticate(authenticators) != BiometricManager.BIOMETRIC_SUCCESS) {
-            onSuccess()
-            return
-        }
-        val executor = ContextCompat.getMainExecutor(this)
-        val prompt = BiometricPrompt(
-            this,
-            executor,
-            object : BiometricPrompt.AuthenticationCallback() {
-                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-                    onSuccess()
-                }
-            },
-        )
-        val info = BiometricPrompt.PromptInfo.Builder()
-            .setTitle("Unlock hidden apps")
-            .setSubtitle("Confirm your identity to view hidden apps")
-            .setAllowedAuthenticators(authenticators)
-            .build()
-        prompt.authenticate(info)
     }
 
     private fun openWallpaperPicker() {

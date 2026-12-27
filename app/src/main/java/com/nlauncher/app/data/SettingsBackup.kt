@@ -44,12 +44,7 @@ object SettingsBackup {
         put("gridRows", s.gridRows)
         put("lockHomeLayout", s.lockHomeLayout)
         put("showBottomSearchBar", s.showBottomSearchBar)
-        put("bottomSearchBarMode", s.bottomSearchBarMode.name)
         put("bottomSearchWidgetId", s.bottomSearchWidgetId)
-        put("searchBarAction", s.searchBarAction.name)
-        put("defaultCallApp", s.defaultCallApp)
-        put("defaultMessageApp", s.defaultMessageApp)
-        put("defaultVideoApp", s.defaultVideoApp)
         put("contactActionApps", JSONObject().apply { s.contactActionApps.forEach { (k, v) -> put(k, v) } })
         put("showFavoriteContacts", s.showFavoriteContacts)
         put("favoriteContactOrder", JSONArray(s.favoriteContactOrder))
@@ -78,7 +73,6 @@ object SettingsBackup {
         put("allowHomeRotation", s.allowHomeRotation)
         put("wallpaperDimScrim", s.wallpaperDimScrim.toDouble())
         put("hiddenPackages", JSONArray(s.hiddenPackages.sorted()))
-        put("protectHiddenWithBiometric", s.protectHiddenWithBiometric)
     }
 
     fun decodeSettings(obj: JSONObject): LauncherSettings {
@@ -109,20 +103,12 @@ object SettingsBackup {
             gridColumns = obj.optInt("gridColumns", defaults.gridColumns).coerceIn(4, 6),
             gridRows = obj.optInt("gridRows", defaults.gridRows).coerceIn(4, 7),
             lockHomeLayout = obj.optBoolean("lockHomeLayout", defaults.lockHomeLayout),
-            showBottomSearchBar = obj.optBoolean("showBottomSearchBar", defaults.showBottomSearchBar),
-            bottomSearchBarMode = enumOrDefault(
-                obj.optString("bottomSearchBarMode"),
-                if (obj.has("showBottomSearchBar") && !obj.optBoolean("showBottomSearchBar", true)) {
-                    BottomSearchBarMode.HIDDEN
-                } else {
-                    defaults.bottomSearchBarMode
-                },
-            ),
+            showBottomSearchBar = if (obj.optString("bottomSearchBarMode").equals("HIDDEN", ignoreCase = true)) {
+                false
+            } else {
+                obj.optBoolean("showBottomSearchBar", defaults.showBottomSearchBar)
+            },
             bottomSearchWidgetId = obj.optInt("bottomSearchWidgetId", defaults.bottomSearchWidgetId),
-            searchBarAction = enumOrDefault(obj.optString("searchBarAction"), defaults.searchBarAction),
-            defaultCallApp = obj.optString("defaultCallApp", defaults.defaultCallApp),
-            defaultMessageApp = obj.optString("defaultMessageApp", defaults.defaultMessageApp),
-            defaultVideoApp = obj.optString("defaultVideoApp", defaults.defaultVideoApp),
             contactActionApps = obj.optJSONObject("contactActionApps")?.let { o ->
                 o.keys().asSequence().associateWith { o.optString(it) }.filterValues { it.isNotBlank() }
             } ?: defaults.contactActionApps,
@@ -153,7 +139,6 @@ object SettingsBackup {
             allowHomeRotation = obj.optBoolean("allowHomeRotation", defaults.allowHomeRotation),
             wallpaperDimScrim = obj.optDouble("wallpaperDimScrim", defaults.wallpaperDimScrim.toDouble()).toFloat().coerceIn(0f, 0.5f),
             hiddenPackages = hidden,
-            protectHiddenWithBiometric = obj.optBoolean("protectHiddenWithBiometric", defaults.protectHiddenWithBiometric),
         )
     }
 

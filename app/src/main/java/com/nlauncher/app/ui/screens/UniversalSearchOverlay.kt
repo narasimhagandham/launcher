@@ -340,22 +340,13 @@ fun UniversalSearchOverlay(
                 if (isPhoneQuery) {
                     val number = query.trim()
                     val runPhoneAction: (ConnectedAppAction) -> Unit = { action ->
-                        val typeName = settings.globalDefaultAppFor(action)
-                        val type = ConnectedAppType.entries.firstOrNull {
-                            it.name == typeName && it.supports(action) && it.packageName in installedPackages
-                        }
-                        if (type != null) {
-                            ContactSearchRepository.openConnectedApp(context, ConnectedApp(type, emptyMap()), action, number)
-                            onClose()
-                        } else {
-                            when (action) {
-                                ConnectedAppAction.CALL -> placeCall(number)
-                                ConnectedAppAction.CHAT -> {
-                                    ContactSearchRepository.sendSms(context, number)
-                                    onClose()
-                                }
-                                ConnectedAppAction.VIDEO -> placeVideoCall(number)
+                        when (action) {
+                            ConnectedAppAction.CALL -> placeCall(number)
+                            ConnectedAppAction.CHAT -> {
+                                ContactSearchRepository.sendSms(context, number)
+                                onClose()
                             }
+                            ConnectedAppAction.VIDEO -> placeVideoCall(number)
                         }
                     }
                     item {
@@ -909,9 +900,8 @@ private fun ContactActionCard(
                 ).forEach { (action, icon, label) ->
                     val key = ContactSearchRepository.contactActionKey(contact.phoneNumber, action)
                     val perContactTypeName = settings.contactActionApps[key]
-                    val effectiveTypeName = perContactTypeName ?: settings.globalDefaultAppFor(action)
                     val effectiveApp = contact.apps.firstOrNull {
-                        it.type.name == effectiveTypeName && it.supports(action)
+                        it.type.name == perContactTypeName && it.supports(action)
                     }
                     val supportedApps = contact.apps.filter { it.supports(action) }
 

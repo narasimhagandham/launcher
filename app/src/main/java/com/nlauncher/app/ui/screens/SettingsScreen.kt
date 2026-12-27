@@ -87,13 +87,9 @@ import com.nlauncher.app.BuildConfig
 import com.nlauncher.app.data.AppEntry
 import com.nlauncher.app.data.AppIconAssets
 import com.nlauncher.app.data.BadgeStyle
-import com.nlauncher.app.data.BottomSearchBarMode
-import com.nlauncher.app.data.ConnectedAppAction
-import com.nlauncher.app.data.ConnectedAppType
 import com.nlauncher.app.data.DrawerLayoutMode
 import com.nlauncher.app.data.IconShape
 import com.nlauncher.app.data.LauncherSettings
-import com.nlauncher.app.data.SearchBarAction
 import com.nlauncher.app.data.SearchEngine
 import com.nlauncher.app.data.SwipeDownAction
 import com.nlauncher.app.data.ThemeMode
@@ -212,20 +208,6 @@ fun SettingsScreen(
     var showCityDialog by remember { mutableStateOf(false) }
     var showResetConfirm by remember { mutableStateOf(false) }
     var expandedSection by remember { mutableStateOf<String?>(null) }
-    val installedConnectedApps = remember(apps) {
-        val installed = apps.map { it.packageName }.toSet()
-        ConnectedAppType.entries.filter { type ->
-            type.packageName in installed || runCatching {
-                context.packageManager.getPackageInfo(type.packageName, 0)
-                true
-            }.getOrDefault(false)
-        }
-    }
-    fun defaultAppOptions(action: ConnectedAppAction): List<String> =
-        listOf("") + installedConnectedApps.filter { it.supports(action) }.map { it.name }
-    fun defaultAppLabel(typeName: String, defaultText: String): String =
-        ConnectedAppType.entries.firstOrNull { it.name == typeName }?.label ?: defaultText
-
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -367,27 +349,11 @@ fun SettingsScreen(
             // Home Screen & Pixel Search Bar
             section(icon = Icons.Rounded.Home, title = "Home Screen & Google Search Bar") {
                 SettingsGroupCard {
-                    EnumPickerRow(
-                        title = "Bottom search bar style",
-                        selected = settings.bottomSearchBarMode,
-                        values = BottomSearchBarMode.entries,
-                        labelOf = { it.label },
-                        onSelect = { mode ->
-                            onUpdateSettings {
-                                it.copy(
-                                    bottomSearchBarMode = mode,
-                                    showBottomSearchBar = mode != BottomSearchBarMode.HIDDEN,
-                                )
-                            }
-                        },
-                    )
-                    HorizontalDivider()
-                    EnumPickerRow(
-                        title = "Search bar tap action",
-                        selected = settings.searchBarAction,
-                        values = SearchBarAction.entries,
-                        labelOf = { it.label },
-                        onSelect = { act -> onUpdateSettings { it.copy(searchBarAction = act) } },
+                    SwitchRow(
+                        title = "Show Google search widget",
+                        subtitle = "Display the Google native search widget below the dock",
+                        checked = settings.showBottomSearchBar,
+                        onCheckedChange = { v -> onUpdateSettings { it.copy(showBottomSearchBar = v) } },
                     )
                     HorizontalDivider()
                     SwitchRow(
@@ -395,30 +361,6 @@ fun SettingsScreen(
                         subtitle = "Display starred favorite contacts in Universal Search",
                         checked = settings.showFavoriteContacts,
                         onCheckedChange = { v -> onUpdateSettings { it.copy(showFavoriteContacts = v) } },
-                    )
-                    HorizontalDivider()
-                    EnumPickerRow(
-                        title = "Default app for Call",
-                        selected = settings.defaultCallApp,
-                        values = defaultAppOptions(ConnectedAppAction.CALL),
-                        labelOf = { defaultAppLabel(it, "Default (Standard call)") },
-                        onSelect = { v -> onUpdateSettings { it.copy(defaultCallApp = v) } },
-                    )
-                    HorizontalDivider()
-                    EnumPickerRow(
-                        title = "Default app for Message",
-                        selected = settings.defaultMessageApp,
-                        values = defaultAppOptions(ConnectedAppAction.CHAT),
-                        labelOf = { defaultAppLabel(it, "Default (Standard message)") },
-                        onSelect = { v -> onUpdateSettings { it.copy(defaultMessageApp = v) } },
-                    )
-                    HorizontalDivider()
-                    EnumPickerRow(
-                        title = "Default app for Video call",
-                        selected = settings.defaultVideoApp,
-                        values = defaultAppOptions(ConnectedAppAction.VIDEO),
-                        labelOf = { defaultAppLabel(it, "Default (Standard video call)") },
-                        onSelect = { v -> onUpdateSettings { it.copy(defaultVideoApp = v) } },
                     )
                     HorizontalDivider()
                     SwitchRow(
@@ -503,13 +445,6 @@ fun SettingsScreen(
                         values = DrawerLayoutMode.entries,
                         labelOf = { it.label },
                         onSelect = { mode -> onUpdateSettings { it.copy(drawerLayoutMode = mode) } },
-                    )
-                    HorizontalDivider()
-                    SwitchRow(
-                        title = "Protect hidden apps with fingerprint",
-                        subtitle = "Require device unlock to open hidden apps vault",
-                        checked = settings.protectHiddenWithBiometric,
-                        onCheckedChange = { v -> onUpdateSettings { it.copy(protectHiddenWithBiometric = v) } },
                     )
                     HorizontalDivider()
                     ActionRow(

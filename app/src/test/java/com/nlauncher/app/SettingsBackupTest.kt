@@ -2,13 +2,11 @@ package com.nlauncher.app
 
 import com.nlauncher.app.data.AppRef
 import com.nlauncher.app.data.BadgeStyle
-import com.nlauncher.app.data.BottomSearchBarMode
 import com.nlauncher.app.data.DrawerLayoutMode
 import com.nlauncher.app.data.HomeItem
 import com.nlauncher.app.data.IconShape
 import com.nlauncher.app.data.LauncherSettings
 import com.nlauncher.app.data.LeftFeedMode
-import com.nlauncher.app.data.SearchBarAction
 import com.nlauncher.app.data.SettingsBackup
 import com.nlauncher.app.data.SwipeDownAction
 import com.nlauncher.app.data.ThemeMode
@@ -31,12 +29,7 @@ class SettingsBackupTest {
             gridRows = 6,
             lockHomeLayout = true,
             showBottomSearchBar = true,
-            bottomSearchBarMode = BottomSearchBarMode.GOOGLE_NATIVE_WIDGET,
             bottomSearchWidgetId = 77,
-            searchBarAction = SearchBarAction.GOOGLE_APP,
-            defaultCallApp = "WHATSAPP",
-            defaultMessageApp = "TELEGRAM",
-            defaultVideoApp = "MEET",
             contactActionApps = mapOf("+919876543210|VIDEO" to "MEET", "+919876543210|CHAT" to "WHATSAPP"),
             showFavoriteContacts = false,
             favoriteContactOrder = listOf("+919876543210", "+911234567890"),
@@ -65,7 +58,6 @@ class SettingsBackupTest {
             allowHomeRotation = true,
             wallpaperDimScrim = 0.2f,
             hiddenPackages = setOf("com.example.hidden"),
-            protectHiddenWithBiometric = false,
         )
         val dock = listOf(
             AppRef("com.android.dialer", "DialerActivity"),

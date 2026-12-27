@@ -25,21 +25,10 @@ enum class BadgeStyle(val label: String) {
     NONE("Off"),
 }
 
-enum class SearchBarAction(val label: String) {
-    UNIVERSAL_SEARCH("N Universal Search"),
-    GOOGLE_APP("Google App Search"),
-}
-
 enum class ConnectedAppAction(val label: String) {
     CHAT("Chat"),
     CALL("Call"),
     VIDEO("Video"),
-}
-
-enum class BottomSearchBarMode(val label: String) {
-    MATERIAL_PIXEL("Material 3 Pixel Bar"),
-    GOOGLE_NATIVE_WIDGET("Google Native Widget"),
-    HIDDEN("Hidden"),
 }
 
 enum class LeftFeedMode(val label: String) {
@@ -79,12 +68,7 @@ data class LauncherSettings(
     val gridRows: Int = 5,
     val lockHomeLayout: Boolean = false,
     val showBottomSearchBar: Boolean = true,
-    val bottomSearchBarMode: BottomSearchBarMode = BottomSearchBarMode.MATERIAL_PIXEL,
     val bottomSearchWidgetId: Int = -1,
-    val searchBarAction: SearchBarAction = SearchBarAction.UNIVERSAL_SEARCH,
-    val defaultCallApp: String = "",
-    val defaultMessageApp: String = "",
-    val defaultVideoApp: String = "",
     val contactActionApps: Map<String, String> = emptyMap(),
     val showFavoriteContacts: Boolean = true,
     val favoriteContactOrder: List<String> = emptyList(),
@@ -113,14 +97,7 @@ data class LauncherSettings(
     val allowHomeRotation: Boolean = false,
     val wallpaperDimScrim: Float = 0.08f,
     val hiddenPackages: Set<String> = emptySet(),
-    val protectHiddenWithBiometric: Boolean = true,
-) {
-    fun globalDefaultAppFor(action: ConnectedAppAction): String = when (action) {
-        ConnectedAppAction.CALL -> defaultCallApp
-        ConnectedAppAction.CHAT -> defaultMessageApp
-        ConnectedAppAction.VIDEO -> defaultVideoApp
-    }
-}
+)
 
 data class AppRef(
     val packageName: String,

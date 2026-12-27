@@ -32,7 +32,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Clear
-import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.FilterChip
@@ -86,8 +85,6 @@ fun AppDrawerSheet(
     launchCounts: Map<String, Int>,
     getAssets: (AppEntry) -> AppIconAssets?,
     openKeyboardImmediately: Boolean,
-    hiddenUnlocked: Boolean,
-    onRequestUnlockHidden: () -> Unit,
     onClose: () -> Unit,
     onLaunchApp: (AppEntry) -> Unit,
     onLongPressApp: (AppEntry) -> Unit,
@@ -96,7 +93,7 @@ fun AppDrawerSheet(
     modifier: Modifier = Modifier,
 ) {
     var query by remember { mutableStateOf("") }
-    var selectedWorkTab by remember { mutableIntStateOf(0) } // 0=Personal, 1=Work, 2=Hidden
+    var selectedWorkTab by remember { mutableIntStateOf(0) } // 0=Personal, 1=Work
     var selectedCategory by remember { mutableStateOf<AppCategory?>(null) }
     var activeFastLetter by remember { mutableStateOf<Char?>(null) }
 
@@ -112,14 +109,10 @@ fun AppDrawerSheet(
     }
 
     val hasWorkProfile = remember(apps) { apps.any { it.isWorkProfile } }
-    val hiddenApps = remember(apps, settings.hiddenPackages) {
-        apps.filter { it.packageName in settings.hiddenPackages }
-    }
 
-    val baseApps = remember(apps, selectedWorkTab, hiddenUnlocked, settings.hiddenPackages, selectedCategory, settings.drawerLayoutMode) {
+    val baseApps = remember(apps, selectedWorkTab, settings.hiddenPackages, selectedCategory, settings.drawerLayoutMode) {
         when (selectedWorkTab) {
             1 -> apps.filter { it.isWorkProfile && it.packageName !in settings.hiddenPackages }
-            2 -> if (hiddenUnlocked) hiddenApps else emptyList()
             else -> apps.filter { !it.isWorkProfile && it.packageName !in settings.hiddenPackages }
         }.let { list ->
             if (settings.drawerLayoutMode == DrawerLayoutMode.CATEGORIZED && selectedCategory != null) {
@@ -205,27 +198,6 @@ fun AppDrawerSheet(
                                 .fillMaxWidth()
                                 .focusRequester(focusRequester),
                         )
-                    }
-
-                    if (hiddenApps.isNotEmpty()) {
-                        Spacer(modifier = Modifier.width(6.dp))
-                        IconButton(
-                            onClick = {
-                                if (selectedWorkTab == 2) {
-                                    selectedWorkTab = 0
-                                } else if (hiddenUnlocked || !settings.protectHiddenWithBiometric) {
-                                    selectedWorkTab = 2
-                                } else {
-                                    onRequestUnlockHidden()
-                                }
-                            },
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Lock,
-                                contentDescription = "Hidden apps",
-                                tint = if (selectedWorkTab == 2) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
                     }
                 }
 
